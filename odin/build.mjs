@@ -1,6 +1,8 @@
-// node odin/build.mjs run        builds the desktop version and opens it
-// node odin/build.mjs desktop    builds odin/out/grid.exe
+// node odin/build.mjs run        builds the desktop version and opens it. Also: run LEVEL SEED, or run REPLAY-CODE
+// node odin/build.mjs desktop    builds odin/out/animal-blast.exe
 // node odin/build.mjs web        builds odin/out/web, to be put on a web server
+// node odin/build.mjs test       plays the rules against the web game's, and whole games without a window
+// node odin/build.mjs shader     translates shader.glsl again, with the sokol-shdc that SHDC points to
 // Odin and Emscripten are found through ODIN and EMSDK, or in the home folder; git through GIT or the PATH.
 
 import { spawnSync } from 'node:child_process'
@@ -46,9 +48,9 @@ function fetchSokol() {
   run(git, ['checkout', '--quiet', 'FETCH_HEAD'], bindings)
 }
 
-function odin(args) {
+function odin(args, command = 'build', folder = '.') {
   const compiler = find('Odin', [process.env.ODIN, join(homedir(), 'odin/dist', windows ? 'odin.exe' : 'odin')])
-  run(compiler, ['build', '.', '-vet', ...args])
+  run(compiler, [command, folder, '-vet', '-strict-style', ...args])
 }
 
 /** Compiles sokol with Microsoft's compiler, once, to the names the bindings look for. */
@@ -71,9 +73,9 @@ function buildWindowsLibraries() {
 function buildDesktop() {
   if (!windows) fail("Only Windows is set up here. On a Mac or Linux, run the bindings' own build_clibs script first.")
   buildWindowsLibraries()
-  const exe = join(out, 'grid.exe')
-  odin(['-o:speed', `-out:${exe}`])
-  console.log(`grid.exe: ${kB(statSync(exe).size)}`)
+  const exe = join(out, 'animal-blast.exe')
+  odin(['-o:speed', '-subsystem:windows', `-out:${exe}`])
+  console.log(`animal-blast.exe: ${kB(statSync(exe).size)}`)
   return exe
 }
 
@@ -81,7 +83,7 @@ function buildDesktop() {
 function buildWeb() {
   const web = join(out, 'web')
   mkdirSync(web, { recursive: true })
-  const object = join(out, 'grid.o')
+  const object = join(out, 'game.o')
   odin(['-target:freestanding_wasm32', '-build-mode:obj', '-no-entry-point', '-o:size', `-out:${object}`])
 
   const emsdk = find('Emscripten (https://emscripten.org)', [process.env.EMSDK, join(homedir(), 'emsdk')])
@@ -99,6 +101,7 @@ function buildWeb() {
     ...PARTS.map((part) => join(sokol, `c/sokol_${part}.c`)),
     '-DIMPL', '-DSOKOL_GLES3', '-DNDEBUG', '-Os', '-flto',
     '-sUSE_WEBGL2=1', '-sFILESYSTEM=0', '-sMALLOC=emmalloc', '-sENVIRONMENT=web',
+    '-sSTACK_SIZE=1MB', '-sINITIAL_MEMORY=32MB',
     '--shell-file', join(here, 'web/shell.html'),
     '-o', join(web, 'index.html'),
   ])
@@ -108,12 +111,28 @@ function buildWeb() {
   }
 }
 
-const task = process.argv[2]
-if (!['run', 'desktop', 'web'].includes(task)) fail('Use: node odin/build.mjs run | desktop | web')
+function test() {
+  const rules = join(out, 'check.wasm')
+  odin(['-target:freestanding_wasm32', '-no-entry-point', '-o:speed', `-out:${rules}`], 'build', 'check')
+  run(process.execPath, [join(here, 'check/check.mjs'), rules])
+  if (windows) buildWindowsLibraries()
+  // One at a time, because the tests share the board.
+  odin(['-o:speed', '-define:ODIN_TEST_THREADS=1', `-out:${join(out, 'test.exe')}`], 'test')
+}
+
+function translateShader() {
+  const languages = 'hlsl5:glsl300es:glsl430:metal_macos:metal_ios:metal_sim'
+  run(find('sokol-shdc', [process.env.SHDC]), ['-i', 'shader.glsl', '-o', 'shader.odin', '-l', languages, '-f', 'sokol_odin'])
+}
+
+const [task, ...words] = process.argv.slice(2)
+if (!['run', 'desktop', 'web', 'test', 'shader'].includes(task)) fail('Use: node odin/build.mjs run | desktop | web | test | shader')
 mkdirSync(out, { recursive: true })
 fetchSokol()
 if (task === 'web') buildWeb()
+else if (task === 'test') test()
+else if (task === 'shader') translateShader()
 else {
   const exe = buildDesktop()
-  if (task === 'run') run(exe, [])
+  if (task === 'run') run(exe, words)
 }

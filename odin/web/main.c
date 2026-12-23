@@ -1,3 +1,51 @@
+// What the game needs from the browser. platform_web.odin calls these.
+
+#include <emscripten.h>
+#include <stdbool.h>
+
+EM_JS_DEPS(game, "$stringToUTF8,$UTF8ToString")
+
+EM_JS(unsigned, js_seed, (void), {
+  return crypto.getRandomValues(new Uint32Array(1))[0];
+})
+
+EM_JS(bool, js_calm, (void), {
+  return matchMedia('(prefers-reduced-motion: reduce)').matches;
+})
+
+// ?replay=CODE or ?level=2&seed=42, as in the web game
+EM_JS(int, js_words, (char *buffer, int size), {
+  const q = new URLSearchParams(location.search);
+  const words = q.get('replay') ?? `${q.get('level') ?? ""} ${q.get('seed') ?? ""}`;
+  return stringToUTF8(words, buffer, size);
+})
+
+EM_JS(int, js_load, (char *buffer, int size), {
+  try {
+    return stringToUTF8(localStorage.getItem('animal-blast-odin') ?? "", buffer, size);
+  } catch {
+    return 0; // storage is blocked
+  }
+})
+
+EM_JS(void, js_store, (const char *text, int length), {
+  try {
+    localStorage.setItem('animal-blast-odin', UTF8ToString(text, length));
+  } catch {
+    // Storage is full or blocked: the game goes on, it just won't be remembered.
+  }
+})
+
+// The linker only finds the functions above when C calls them.
+unsigned web_seed(void) { return js_seed(); }
+bool web_calm(void) { return js_calm(); }
+int web_words(char *buffer, int size) { return js_words(buffer, size); }
+int web_load(char *buffer, int size) { return js_load(buffer, size); }
+void web_store(const char *text, int length) { js_store(text, length); }
+
 // Emscripten starts a program from C's main, and Odin keeps that name to itself.
-void grid_start(void);
-int main(void) { grid_start(); return 0; }
+void start_game(void);
+int main(void) {
+  start_game();
+  return 0;
+}

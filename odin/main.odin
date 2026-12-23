@@ -1,97 +1,276 @@
-// A first look at Odin: a grid of tiles, drawn with sokol, on the desktop and in the browser.
-//
-//   node odin/build.mjs run    in a window
-//   node odin/build.mjs web    for the browser, into odin/out/web
+package game
 
-package grid
+// Animal Blast in Odin, for the desktop and the browser. See README.md.
+//
+//   node odin/build.mjs run
 
 import "base:runtime"
-import "core:math"
+import "rules"
 import sapp "sokol-odin/sokol/app"
 import sg "sokol-odin/sokol/gfx"
-import sgl "sokol-odin/sokol/gl"
 import sglue "sokol-odin/sokol/glue"
 import slog "sokol-odin/sokol/log"
 
-WIDTH :: 8
-HEIGHT :: 9
-MARGIN :: 0.375 // all sizes are in cells
-SIZE :: 0.94
-RADIUS :: 0.14
+Screen :: enum u8 {
+	Playing,
+	Paused,
+	Ended,
+	Map,
+}
 
-// The same as TILE_COLORS in src/animals.ts
-COLORS := [5][3]u8{{0xff, 0xc5, 0x31}, {0xff, 0x9f, 0xce}, {0x35, 0xb5, 0x58}, {0x2f, 0x97, 0xf5}, {0x9b, 0x5c, 0xf0}}
+screen: Screen
+progress: Save
+// The board on screen, from its first move. It is also what gets saved, copied and replayed.
+current: rules.Replay
+counts: bool // whether this board is saved and can earn stars
+copied: bool // whether the replay code was just copied
+calm: bool // the player asked their system for less motion
+now: f64 // seconds since the start
 
-tiles: [HEIGHT][WIDTH]u8 // which colour
+// A replay being watched.
+watching: bool
+@(private = "file")
+watched: rules.Replay
+@(private = "file")
+watch_wait: f32
+
+// Opened at a chosen level, to try things out: R, S and the arrow keys work.
+@(private = "file")
+trying: bool
 
 main :: proc() {
-	grid_start()
+	start_game()
 }
 
 // In the browser web/main.c calls this, and main is left out.
 @(export)
-grid_start :: proc "c" () {
-	sapp.run({
-		init_cb = init,
-		frame_cb = frame,
-		width = 560,
-		height = 624,
-		sample_count = 4,
-		high_dpi = true,
-		window_title = "Animal Blast in Odin",
-		logger = {func = slog.func},
-	})
+start_game :: proc "c" () {
+	context = runtime.default_context()
+	sapp.run(
+		{
+			init_cb = init,
+			frame_cb = frame,
+			event_cb = event,
+			cleanup_cb = cleanup,
+			width = 520,
+			height = 840,
+			sample_count = 4,
+			high_dpi = true,
+			enable_clipboard = true,
+			window_title = "Animal Blast",
+			logger = {func = slog.func},
+		},
+	)
 }
 
+@(private = "file")
 init :: proc "c" () {
 	context = runtime.default_context()
 	sg.setup({environment = sglue.environment(), logger = {func = slog.func}})
-	sgl.setup({logger = {func = slog.func}})
-	for &row in tiles do for &tile in row do tile = random_below(len(COLORS))
+	rules.load_levels()
+	draw_setup()
+	calm = platform_calm()
+	seed_chance(platform_seed())
+	buffer: [1024]u8
+	progress = read_save(platform_load(buffer[:]))
+
+	// A replay code, or a level and maybe a seed, opens that board. Anything else opens the map.
+	words := platform_words(buffer[:])
+	if r, ok := rules.decode(words); ok && watch(r) do return
+	if level, ok := rules.parse_number(rules.cut(&words, ' '), 10); ok && level >= 1 && int(level) <= len(rules.levels) {
+		seed, chosen := rules.parse_number(rules.trim(words), 10)
+		trying = true
+		play(int(level), seed if chosen else platform_seed(), chosen)
+		return
+	}
+	play(furthest(&progress), platform_seed())
+	show_map()
 }
 
+@(private = "file")
+cleanup :: proc "c" () {
+	context = runtime.default_context()
+	sg.shutdown()
+}
+
+// ---------- Playing ----------
+
+@(private = "file")
+open :: proc(level: int, seed: u32, state: rules.State) {
+	current = {
+		level = level,
+		seed  = seed,
+	}
+	screen = .Playing
+	watching = false
+	copied = false
+	board_reset(state)
+}
+
+// Starts a level. A chosen seed or a locked level is only for trying things out, so it leaves the progress alone.
+play :: proc(level: int, seed: u32, chosen := false) {
+	open(level, seed, rules.create(&rules.levels[level - 1], seed))
+	counts = !chosen && level <= furthest(&progress)
+}
+
+// Rebuilds a saved game from its moves at once, to play on from there.
+resume :: proc(r: rules.Replay) {
+	r := r
+	state, ok := rules.run(&r)
+	if !ok do return
+	open(r.level, r.seed, state)
+	current = r
+	counts = true
+}
+
+@(private = "file")
+tap :: proc(cell: int) {
+	if !board_tap(cell) do return
+	append(&current.moves, u8(cell))
+	if !counts do return
+	// Before the animation, in case the game is closed during it.
+	if state.status == .Won {
+		best := &progress.stars[current.level - 1]
+		best^ = max(best^, stars_for(int(state.moves_left), len(current.moves)))
+	}
+	if state.status == .Playing do progress.board = rules.encode(&current)
+	else do clear(&progress.board)
+	store()
+}
+
+@(private = "file")
+store :: proc() {
+	text := write_save(&progress)
+	platform_store(string(text[:]))
+}
+
+forget_board :: proc() {
+	if !counts do return
+	clear(&progress.board)
+	store()
+}
+
+// Shows a replay from its start. Returns false if its moves aren't possible.
+watch :: proc(r: rules.Replay) -> bool {
+	r := r
+	_ = rules.run(&r) or_return
+	open(r.level, r.seed, rules.create(&rules.levels[r.level - 1], r.seed))
+	watched = r
+	watching = true
+	watch_wait = 0
+	counts = false
+	return true
+}
+
+copy_code :: proc() {
+	code := rules.encode(&current)
+	append(&code, 0)
+	sapp.set_clipboard_string(cstring(&code[0]))
+	copied = true
+}
+
+// The board to go on with, if there is one. One that no longer fits the levels is dropped.
+saved_game :: proc() -> (r: rules.Replay, ok: bool) {
+	if len(progress.board) == 0 do return
+	r, ok = rules.decode(string(progress.board[:]))
+	if ok {
+		state, possible := rules.run(&r)
+		if possible && state.status == .Playing && r.level <= furthest(&progress) do return r, true
+	}
+	clear(&progress.board)
+	store()
+	return {}, false
+}
+
+// ---------- Each frame ----------
+
+@(private = "file")
 frame :: proc "c" () {
 	context = runtime.default_context()
+	dt := min(f32(sapp.frame_duration()), 0.05) // no jump after the window was hidden
+	now += f64(dt)
+	measure()
+	advance(dt)
+	put_screen(dt)
 
-	// As large as fits, in the middle, with y going down.
-	w, h := sapp.widthf(), sapp.heightf()
-	cell := min(w / (WIDTH + 2 * MARGIN), h / (HEIGHT + 2 * MARGIN))
-	left, top := (w / cell - WIDTH) / 2, (h / cell - HEIGHT) / 2
-	sgl.defaults()
-	sgl.matrix_mode_projection()
-	sgl.ortho(-left, w / cell - left, h / cell - top, -top, -1, 1)
-
-	sgl.begin_triangles()
-	for row, y in tiles do for tile, x in row {
-		draw_tile(f32(x) + 0.5, f32(y) + 0.5, COLORS[tile])
-	}
-	sgl.end()
-
-	action: sg.Pass_Action
-	action.colors[0] = {load_action = .CLEAR, clear_value = {f32(0x4b) / 255, f32(0x3a) / 255, f32(0x78) / 255, 1}}
-	sg.begin_pass({action = action, swapchain = sglue.swapchain()})
-	sgl.draw()
+	sg.begin_pass({swapchain = sglue.swapchain()})
+	draw_all(window.across, window.up)
 	sg.end_pass()
 	sg.commit()
 }
 
-// A rounded square around (x, y).
-draw_tile :: proc(x, y: f32, color: [3]u8) {
-	STEPS :: 6 // in each corner
-	corner :: proc(i: int) -> [2]f32 {
-		quarter := (i / (STEPS + 1)) % 4
-		angle := (f32(quarter) + f32(i % (STEPS + 1)) / STEPS) * math.PI / 2
-		inner: f32 = SIZE / 2 - RADIUS
-		return {
-			(quarter == 0 || quarter == 3 ? inner : -inner) + math.cos(angle) * RADIUS,
-			(quarter < 2 ? inner : -inner) + math.sin(angle) * RADIUS,
+advance :: proc(dt: f32) {
+	if screen == .Map do return
+	board_update(now, dt)
+	if board_busy() || screen != .Playing do return
+	if watching {
+		watch_wait += dt * speed
+		if watch_wait < 0.35 do return
+		watch_wait = 0
+		next := len(current.moves)
+		if next < len(watched.moves) {
+			tap(int(watched.moves[next]))
+			return
+		}
+		watching = false
+		screen = .Ended
+	}
+	if state.status != .Playing do screen = .Ended
+}
+
+// ---------- Input ----------
+
+@(private = "file")
+event :: proc "c" (e: ^sapp.Event) {
+	context = runtime.default_context()
+	#partial switch e.type {
+	case .MOUSE_DOWN:
+		if e.mouse_button == .LEFT do press(e.mouse_x, e.mouse_y)
+	case .MOUSE_MOVE:
+		drag(e.mouse_y)
+	case .MOUSE_UP:
+		if e.mouse_button == .LEFT do release(e.mouse_x, e.mouse_y)
+	case .MOUSE_SCROLL:
+		if screen == .Map do scroll -= e.scroll_y * 40
+	case .TOUCHES_BEGAN:
+		if e.num_touches == 1 do press(e.touches[0].pos_x, e.touches[0].pos_y)
+	case .TOUCHES_MOVED:
+		drag(e.touches[0].pos_y)
+	case .TOUCHES_ENDED:
+		release(e.touches[0].pos_x, e.touches[0].pos_y)
+	case .TOUCHES_CANCELLED:
+		pointer.down = false
+	case .KEY_DOWN:
+		if !e.key_repeat do key(e.key_code)
+	}
+}
+
+@(private = "file")
+key :: proc(code: sapp.Keycode) {
+	if code == .ESCAPE {
+		#partial switch screen {
+		case .Playing:
+			screen = .Paused
+		case .Paused:
+			screen = .Playing
 		}
 	}
-	sgl.c3b(color.r, color.g, color.b)
-	for i in 0 ..< 4 * (STEPS + 1) {
-		a, b := corner(i), corner(i + 1)
-		sgl.v2f(x, y)
-		sgl.v2f(x + a.x, y + a.y)
-		sgl.v2f(x + b.x, y + b.y)
+	if !trying || screen == .Map do return
+	last := len(rules.levels)
+	#partial switch code {
+	case .R:
+		play(current.level, platform_seed(), true)
+	case .LEFT:
+		play((current.level + last - 2) % last + 1, platform_seed(), true)
+	case .RIGHT:
+		play(current.level % last + 1, platform_seed(), true)
+	case .S:
+		speed = 0.15 if speed == 1 else 1
 	}
+}
+
+// What a press on the board does, if it isn't on a button.
+press_board :: proc(x, y: f32) {
+	if screen != .Playing || watching || board_busy() || state.status != .Playing do return
+	if cell, ok := cell_at(x, y); ok do tap(cell)
 }

@@ -1,0 +1,590 @@
+package game
+
+// Draws a rules.State and animates what each move did. A port of src/view.ts and src/hints.ts.
+// It never decides anything about the game, so frame rate and cosmetic randomness can't affect a replay.
+
+import "core:math"
+import "rules"
+
+@(private = "file")
+TICK :: 0.04
+@(private = "file")
+GOLD := []u32{0xfff3b0, 0xffd23f, 0xffffff}
+@(private = "file")
+FIRE := []u32{0xfff3b0, 0xffb02e, 0xff6a2b}
+@(private = "file")
+SPLINTERS := []u32{0xb07a45, 0xd09a5e, 0x8a5a30}
+@(private = "file")
+SHARDS := []u32{ICE_COLOR, 0x7cc8f5, 0xffffff}
+
+@(private = "file")
+Point :: [2]f32
+
+@(private = "file")
+View :: struct {
+	tile:       rules.Tile,
+	at:         Point,
+	z:          f32,
+	wide, tall: f32,
+	turn:       f32,
+	face:       Face, // only for animals
+	ice:        f32, // how big its ice is, or 0
+	hint:       rules.Booster, // what its group would leave behind
+	beat:       f32,
+}
+
+// A free animal, tumbling out of view. It never holds up the game.
+@(private = "file")
+Leaper :: struct {
+	face:      Face,
+	at, speed: Point,
+	spin:      f32,
+	size, age: f32,
+}
+
+@(private = "file")
+Gather :: struct {
+	from, to: Point,
+}
+@(private = "file")
+Pop :: struct {
+	side: f32,
+}
+@(private = "file")
+Thaw :: struct {}
+@(private = "file")
+Shake :: struct {}
+@(private = "file")
+Become :: struct {
+	tile: rules.Tile,
+}
+@(private = "file")
+Appear :: struct {}
+@(private = "file")
+Drop :: struct {
+	from, to: f32,
+}
+@(private = "file")
+Land :: struct {}
+@(private = "file")
+Slide :: struct {
+	from, to: Point,
+}
+@(private = "file")
+Refuse :: struct {}
+@(private = "file")
+Streak :: struct {
+	at:     Point,
+	across: bool,
+	puffs:  f32,
+}
+@(private = "file")
+Burst :: struct {
+	at:   Point,
+	kind: rules.Kind,
+}
+
+@(private = "file")
+Tween :: struct {
+	t:        f32, // below zero while it waits
+	duration: f32,
+	id:       u32, // the tile it moves, if any
+	free:     bool, // the move doesn't wait for it
+	begun:    bool,
+	what:     union {
+		Gather,
+		Pop,
+		Thaw,
+		Shake,
+		Become,
+		Appear,
+		Drop,
+		Land,
+		Slide,
+		Refuse,
+		Streak,
+		Burst,
+	},
+}
+
+// The parts of a move, in the order they are shown.
+@(private = "file")
+Step :: enum u8 {
+	Transform,
+	Clear,
+	Create,
+	Fall,
+	Shuffle,
+	Done,
+}
+
+state: rules.State
+speed: f32 = 1
+
+@(private = "file")
+views: [dynamic; 2 * rules.MAX_CELLS]View
+@(private = "file")
+leapers: [dynamic; rules.MAX_CELLS]Leaper
+@(private = "file")
+Tweens :: [dynamic; 1024]Tween
+@(private = "file")
+tweens, running: Tweens
+@(private = "file")
+events: rules.Log
+@(private = "file")
+step: Step = .Done
+@(private = "file")
+hints_age: f32
+
+// Shows a new game at once, dropping any animation still running.
+board_reset :: proc(new_state: rules.State) {
+	state = new_state
+	clear(&views)
+	clear(&leapers)
+	clear(&tweens)
+	clear(&events)
+	clear(&bits)
+	clear(&sparks)
+	step = .Done
+	for i in 0 ..< rules.count(&state) do if state.cells[i].kind != .None do add_view(state.cells[i], spot(i))
+	show_hints()
+}
+
+board_busy :: proc() -> bool {
+	return step != .Done || blocked()
+}
+
+// Plays a tap, or shakes the tile if it does nothing. Returns whether it was a move.
+board_tap :: proc(index: int) -> bool {
+	clear(&events)
+	if rules.play(&state, index, &events) {
+		for &v in views do v.hint = .None
+		step = .Transform
+		begin_step()
+		return true
+	}
+	if state.cells[index].kind != .None do start(0.25, Refuse{}, state.cells[index].id, free = true)
+	return false
+}
+
+board_update :: proc(now: f64, real_dt: f32) {
+	dt := real_dt * speed
+	for &v in views do if v.tile.kind == .Animal do idle(&v.face, now)
+	hints_age += dt
+
+	// Tweens start others while they run, so the list is rebuilt.
+	was_busy := board_busy()
+	running = tweens
+	clear(&tweens)
+	for &tw in running {
+		tw.t += dt
+		if tw.t >= 0 {
+			k := min(1, tw.t / tw.duration) if tw.duration > 0 else 1
+			if !tw.begun do on_start(&tw)
+			tw.begun = true
+			on_move(&tw, k)
+			if k >= 1 {
+				on_finish(&tw)
+				continue
+			}
+		}
+		append(&tweens, tw)
+	}
+	for step != .Done && !blocked() {
+		step = Step(int(step) + 1)
+		begin_step()
+	}
+	if was_busy && !board_busy() do show_hints()
+
+	for i := 0; i < len(leapers); {
+		leapers[i].age += dt
+		if leapers[i].age >= 0.7 do unordered_remove(&leapers, i)
+		else do i += 1
+	}
+	update_particles(&bits, dt)
+	update_particles(&sparks, dt)
+}
+
+@(private = "file")
+blocked :: proc() -> bool {
+	for tw in tweens do if !tw.free do return true
+	return false
+}
+
+// Marks each group big enough to make a booster: every animal in it holds the booster.
+@(private = "file")
+show_hints :: proc() {
+	for &v in views do v.hint = .None
+	hints_age = 0
+	if state.status != .Playing do return
+	seen: [rules.MAX_CELLS]bool
+	groups := 0
+	for i in 0 ..< rules.count(&state) {
+		if state.cells[i].kind != .Animal || seen[i] do continue
+		group := rules.group_at(&state, i)
+		cleared := 0 // frozen animals only thaw
+		for c in group.cells {
+			seen[c] = true
+			if !state.cells[c].frozen do cleared += 1
+		}
+		booster := rules.booster_for(cleared)
+		if booster == .None do continue
+		for c in group.cells do if !state.cells[c].frozen {
+			v := find(state.cells[c].id)
+			if v == nil do continue
+			v.hint = booster
+			v.beat = f32(groups) * 0.37 // groups side by side bounce at different moments
+		}
+		groups += 1
+	}
+}
+
+// ---------- The parts of a move ----------
+
+@(private = "file")
+begin_step :: proc() {
+	order := 0
+	for e in events do #partial switch e.kind {
+	case .Transformed:
+		if step != .Transform do continue
+		tile := transmute(rules.Tile)e.b
+		start(0.2, Become{tile}, tile.id, wait = order)
+		order += 1
+	case .Cleared:
+		if step == .Clear do clear_tile(e)
+	case .Thawed:
+		if step == .Clear do start(0.14, Thaw{}, e.a, wait = int(e.c))
+	case .Blast:
+		if step != .Clear do continue
+		at := spot(int(e.b))
+		#partial switch kind := rules.Kind(e.a); kind {
+		case .Rocket_H:
+			start(f32(state.width) * TICK, Streak{at = at, across = true}, wait = int(e.c))
+		case .Rocket_V:
+			start(f32(state.height) * TICK, Streak{at = at}, wait = int(e.c))
+		case:
+			start(0.4 if kind == .Disco else 0.25, Burst{at, kind}, wait = int(e.c))
+		}
+	case .Created:
+		if step != .Create do continue
+		tile := transmute(rules.Tile)e.b
+		at := spot(int(e.a))
+		add_view(tile, at)
+		spray(&sparks, at.x, at.y, GOLD, 22, speed = 6, size = 0.36, life = 0.7, gravity = 0)
+		start(0.2, Appear{}, tile.id)
+	case .Moved:
+		if step == .Fall do drop(e.a, int(e.b))
+	case .Spawned:
+		if step != .Fall do continue
+		tile := transmute(rules.Tile)e.a
+		add_view(tile, {spot(int(e.b)).x, f32(e.c)})
+		drop(tile.id, int(e.b))
+	case .Shuffled:
+		if step != .Shuffle do continue
+		if v := find(e.a); v != nil do start(0.45, Slide{v.at, spot(int(e.b))}, e.a)
+	}
+}
+
+@(private = "file")
+start :: proc(duration: f32, what: type_of(Tween{}.what), id: u32 = 0, wait := 0, free := false) {
+	append(&tweens, Tween{t = -TICK * f32(wait), duration = duration, id = id, free = free, what = what})
+}
+
+@(private = "file")
+clear_tile :: proc(e: rules.Event) {
+	v := find(e.a)
+	if v == nil do return
+	if v.tile.kind == .Animal do for other in events do if other.kind == .Created {
+		// A big group rushes together to become the booster.
+		start(0.18, Gather{v.at, spot(int(other.a))}, e.a)
+		return
+	}
+	v.face.scared = e.c > 0
+	start(0.12, Pop{away_from_blast(v.at)}, e.a, wait = int(e.c))
+}
+
+// Which way to jump: away from the nearest blast, or either way if there is none beside it.
+@(private = "file")
+away_from_blast :: proc(at: Point) -> f32 {
+	nearest := max(f32)
+	dx: f32
+	for e in events do if e.kind == .Blast {
+		off := at - spot(int(e.b))
+		distance := off.x * off.x + off.y * off.y
+		if distance >= nearest do continue
+		nearest = distance
+		dx = off.x
+	}
+	if dx == 0 do return SIDES[below(2)]
+	return math.sign(dx)
+}
+
+@(private = "file")
+drop :: proc(id: u32, index: int) {
+	v := find(id)
+	if v == nil do return
+	to := spot(index).y
+	start(0.13 * math.sqrt(max(0, v.at.y - to)), Drop{v.at.y, to}, id)
+}
+
+// ---------- Tweens ----------
+
+@(private = "file")
+on_start :: proc(tw: ^Tween) {
+	#partial switch w in tw.what {
+	case Become:
+		if v := find(tw.id); v != nil do v.tile = w.tile
+	case Burst:
+		if w.kind == .Disco {
+			spray(&sparks, w.at.x, w.at.y, TILE_COLORS[:], 80, speed = 15, size = 0.55, life = 1, gravity = 2)
+		} else {
+			spray(&bits, w.at.x, w.at.y, FIRE, 34, speed = 11, size = 0.26, gravity = 5)
+			spray(&sparks, w.at.x, w.at.y, GOLD, 18, speed = 13, size = 0.5, life = 0.5, gravity = 0)
+		}
+	}
+}
+
+@(private = "file")
+on_move :: proc(tw: ^Tween, k: f32) {
+	if s, ok := &tw.what.(Streak); ok { 	// three puffs per cell, whatever the frame rate
+		reach := f32(state.width if s.across else state.height)
+		puffs := math.floor(k * reach * 3) - s.puffs
+		s.puffs += puffs
+		if puffs > 0 do for p in streak_ends(s^, k) {
+			spray(&sparks, p.x, p.y, FIRE, int(puffs * 2), speed = 2.5, size = 0.42, life = 0.55, gravity = 2)
+		}
+		return
+	}
+	v := find(tw.id)
+	if v == nil do return
+	#partial switch w in tw.what {
+	case Gather:
+		v.at = w.from + (w.to - w.from) * k * k
+		v.z = 0.1
+		v.wide = 1 - 0.4 * k * k
+		v.tall = v.wide
+		v.face.pose = REST
+		v.face.pose.open = 0.1
+	case Pop:
+		v.wide = 1 + k * 0.25
+		v.tall = v.wide
+		v.face.pose = REST // a gasp, just before the pop
+		v.face.pose.open = 1 + 0.45 * k
+		v.face.pose.tall = 1 + 0.12 * k
+	case Thaw:
+		v.ice = 1 + k * 0.18
+	case Shake:
+		shake := math.sin(k * math.PI * 8) * (1 - k)
+		v.face.pose = REST
+		v.face.pose.tilt = 0 if calm else shake * 0.16
+		v.face.pose.open = min(1, 0.1 + k * 1.5)
+		v.face.pose.ear_l, v.face.pose.ear_r = shake * 0.3, -shake * 0.3
+	case Become:
+		v.wide = 0.5 + 0.5 * ease_out_back(k)
+		v.tall = v.wide
+	case Appear:
+		v.wide = max(0.01, ease_out_back(k))
+		v.tall = v.wide
+	case Drop:
+		v.at.y = w.from + (w.to - w.from) * k * k
+	case Land:
+		squash := math.sin(k * math.PI) * 0.12
+		v.wide, v.tall = 1 + squash, 1 - squash
+	case Slide:
+		v.at = w.from + (w.to - w.from) * k * k * (3 - 2 * k)
+	case Refuse:
+		v.turn = math.sin(k * math.PI * 4) * 0.12 * (1 - k)
+	}
+}
+
+@(private = "file")
+on_finish :: proc(tw: ^Tween) {
+	v := find(tw.id)
+	if v == nil do return
+	color := [1]u32{CRATE_COLOR if v.tile.kind == .Crate else TILE_COLORS[v.tile.color]}
+	#partial switch w in tw.what {
+	case Gather:
+		spray(&bits, w.from.x, w.from.y, color[:], 6, speed = 3, size = 0.2)
+		remove_view(tw.id)
+	case Pop:
+		if v.tile.kind == .Animal do append(
+			&leapers,
+			Leaper {
+				face = v.face,
+				at = v.at,
+				speed = {w.side * between(1.5, 3.5), between(4.2, 6.2)},
+				spin = 0 if calm else -w.side * between(3, 7),
+				size = v.wide,
+			},
+		)
+		if v.tile.kind == .Crate {
+			spray(&bits, v.at.x, v.at.y, SPLINTERS, 20, speed = 6, size = 0.17, long = 2.8, life = 0.75, gravity = 13, spread = 0.4)
+		} else {
+			spray(&bits, v.at.x, v.at.y, color[:], 16, speed = 6, size = 0.26, life = 0.75)
+			spray(&sparks, v.at.x, v.at.y, GOLD, 5, speed = 5, size = 0.38, life = 0.55, gravity = 0)
+		}
+		remove_view(tw.id)
+	case Thaw:
+		v.ice = 0
+		v.face.frozen = false
+		spray(&bits, v.at.x, v.at.y, SHARDS, 24, speed = 6, size = 0.2, long = 1.8, life = 0.75, gravity = 12, spread = 0.45)
+		spray(&sparks, v.at.x, v.at.y, SHARDS[:1], 8, speed = 4, size = 0.42, gravity = 0, spread = 0.4)
+		start(0.5, Shake{}, tw.id, free = true)
+	case Drop:
+		// The landing squash plays on after the move is over, so it never holds up the next tap.
+		start(0.16, Land{}, tw.id, free = true)
+	}
+}
+
+// ---------- Drawing ----------
+
+// `board` is the middle of the bottom left cell.
+board_put :: proc(board: Place, now: f64) {
+	for i in 0 ..< rules.count(&state) do if !state.holes[i] {
+		put(.Board, shape.backing, moved(board, spot(i).x, spot(i).y, -1))
+	}
+	for v in views {
+		at := scaled(turned(moved(board, v.at.x, v.at.y, v.z), v.turn), v.wide, v.tall, 1)
+		put_tile(.Tiles, v.tile, at)
+		if v.hint != .None do put_hint(v, at, now)
+		else if v.tile.kind == .Animal do put_face(.Tiles, v.face.kind, v.face.pose, at)
+		if v.ice > 0 do put(.Ice, shape.ice, scaled(moved(at, 0, 0, 0.62), v.ice, v.ice, 1))
+	}
+	for l in leapers {
+		t := l.age
+		k := t / 0.7
+		size := max(0.01, l.size * (1 + 0.25 * math.sin(k * math.PI)) * (1 - k * k * k * k))
+		pose := REST
+		pose.open = 0.12 // eyes squeezed shut with joy
+		pose.ear_l = 0.4 * math.sin(k * 22)
+		pose.ear_r = pose.ear_l
+		at := moved(board, l.at.x + l.speed.x * t, l.at.y + l.speed.y * t - 10 * t * t, 3)
+		put_face(.Free, l.face.kind, pose, scaled(turned(at, l.spin * t), size, size, size))
+	}
+	for tw in tweens do if tw.t >= 0 {
+		k := min(1, tw.t / tw.duration)
+		#partial switch w in tw.what {
+		case Streak:
+			long, thin: f32 = 9, 2.5
+			if !w.across do long, thin = thin, long
+			for p in streak_ends(w, k) {
+				put(.Glow, shape.chip, scaled(moved(board, p.x, p.y, 2), long, thin, 1), linear(0xfff2b0, 0.9 * (1 - k * k)))
+			}
+		case Burst:
+			size := 0.2 + k * (6 if w.kind == .Disco else 2.2)
+			put(.Glow, shape.ring, scaled(moved(board, w.at.x, w.at.y, 2), size, size, 1), linear(0xfff2b0, 0.9 * (1 - k)))
+		}
+	}
+	put_particles(board)
+}
+
+// The booster sits low and to one side, because eyes and ears are what tell the animals apart.
+// The whole group bounces together, which shows where it begins and ends.
+@(private = "file")
+put_hint :: proc(v: View, at: Place, now: f64) {
+	k := min(1, hints_age / 0.26)
+	pop := ease_out_back(k)
+	phase := f32(math.mod(now / 1.1 + f64(v.beat), 1))
+	// Two quick hops, then a rest.
+	hop: f32
+	if !calm && phase <= 0.6 do hop = abs(math.sin(phase / 0.3 * math.PI)) * (1 if phase < 0.3 else 0.5)
+
+	small := 1 - 0.07 * k
+	put_face(.Tiles, v.face.kind, v.face.pose, scaled(moved(at, -0.03 * k, 0.03 * k + hop * 0.03), small, small, small))
+
+	size := 0.48 * max(0.01, pop) * (1 + hop * 0.06)
+	turn := 0 if calm else math.sin(phase * math.PI * 2) * 0.09
+	sticker := shape.sticker_disco
+	#partial switch v.hint {
+	case .Rocket:
+		sticker = shape.sticker_rocket
+		turn -= 0.35
+	case .Bomb:
+		sticker = shape.sticker_bomb
+	}
+	put(.Tiles, sticker, scaled(turned(moved(at, 0.27, -0.27 + hop * 0.07, 0.7), turn), size, size, 1))
+}
+
+// A tile without its face or ice.
+put_tile :: proc(layer: Layer, tile: rules.Tile, at: Place) {
+	switch tile.kind {
+	case .None:
+	case .Animal:
+		put(layer, shape.animal[tile.color], at)
+	case .Rocket_H:
+		put(layer, shape.rocket, turned(at, math.PI / 2))
+	case .Rocket_V:
+		put(layer, shape.rocket, at)
+	case .Bomb:
+		put(layer, shape.bomb, at)
+	case .Disco:
+		put(layer, shape.disco[tile.color], at)
+	case .Crate:
+		put(layer, shape.crate, at)
+	}
+}
+
+// ---------- Plumbing ----------
+
+@(private = "file")
+spot :: proc(index: int) -> Point {
+	return {f32(index % state.width), f32(index / state.width)}
+}
+
+@(private = "file")
+streak_ends :: proc(s: Streak, k: f32) -> [2]Point {
+	far := Point{k * f32(state.width), 0} if s.across else Point{0, k * f32(state.height)}
+	return {s.at - far, s.at + far}
+}
+
+@(private = "file")
+add_view :: proc(tile: rules.Tile, at: Point) {
+	v := View {
+		tile = tile,
+		at   = at,
+		wide = 1,
+		tall = 1,
+	}
+	if tile.kind == .Animal {
+		v.face = new_face(int(tile.color))
+		v.face.frozen = tile.frozen
+		if tile.frozen do v.ice = 1
+	}
+	append(&views, v)
+}
+
+@(private = "file")
+find :: proc(id: u32) -> ^View {
+	if id != 0 do for &v in views do if v.tile.id == id do return &v // ids start at 1
+	return nil
+}
+
+@(private = "file")
+remove_view :: proc(id: u32) {
+	for v, i in views do if v.tile.id == id {
+		unordered_remove(&views, i)
+		return
+	}
+}
+
+@(private = "file")
+ease_out_back :: proc(k: f32) -> f32 {
+	j := k - 1
+	return 1 + 2.7 * j * j * j + 1.7 * j * j
+}
+
+// For tests: whether every tile of the rules is shown once, at rest in its own cell.
+board_settled :: proc() -> bool {
+	tiles := 0
+	for i in 0 ..< rules.count(&state) {
+		tile := state.cells[i]
+		if tile.kind == .None do continue
+		tiles += 1
+		v := find(tile.id)
+		if v == nil || (v.ice > 0) != tile.frozen do return false
+		if v.tile.kind != tile.kind || v.tile.color != tile.color do return false
+		off := v.at - spot(i)
+		if abs(off.x) > 0.001 || abs(off.y) > 0.001 do return false
+	}
+	return tiles == len(views)
+}
