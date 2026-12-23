@@ -1,0 +1,119 @@
+// node odin/build.mjs run        builds the desktop version and opens it
+// node odin/build.mjs desktop    builds odin/out/grid.exe
+// node odin/build.mjs web        builds odin/out/web, to be put on a web server
+// Odin and Emscripten are found through ODIN and EMSDK, or in the home folder; git through GIT or the PATH.
+
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { gzipSync } from 'node:zlib'
+
+const SOKOL = { url: 'https://github.com/floooh/sokol-odin.git', commit: '30846b244b6fcfa5f630bca72fa639159d51b35f' }
+/** The parts of sokol that the program uses. */
+const PARTS = ['log', 'app', 'gfx', 'glue', 'gl']
+
+const here = fileURLToPath(new URL('.', import.meta.url))
+const bindings = join(here, 'sokol-odin')
+const sokol = join(bindings, 'sokol')
+const out = join(here, 'out')
+const windows = process.platform === 'win32'
+
+function run(command, args, cwd = here) {
+  const { status, error } = spawnSync(command, args, { cwd, stdio: 'inherit' })
+  if (error) console.error(`${command}: ${error.message}`)
+  if (status !== 0) process.exit(status ?? 1)
+}
+
+function fail(message) {
+  console.error(message)
+  process.exit(1)
+}
+
+const find = (name, places) =>
+  places.find((place) => place && existsSync(place)) ?? fail(`${name} was not found. Looked in: ${places.filter(Boolean).join(', ')}`)
+
+const kB = (n) => `${(n / 1024).toFixed(1)} kB`
+
+/** Gets the bindings, at a fixed version. */
+function fetchSokol() {
+  if (existsSync(sokol)) return
+  const git = process.env.GIT ?? 'git'
+  mkdirSync(bindings, { recursive: true })
+  run(git, ['init', '--quiet'], bindings)
+  run(git, ['fetch', '--quiet', '--depth', '1', SOKOL.url, SOKOL.commit], bindings)
+  run(git, ['checkout', '--quiet', 'FETCH_HEAD'], bindings)
+}
+
+function odin(args) {
+  const compiler = find('Odin', [process.env.ODIN, join(homedir(), 'odin/dist', windows ? 'odin.exe' : 'odin')])
+  run(compiler, ['build', '.', '-vet', ...args])
+}
+
+/** Compiles sokol with Microsoft's compiler, once, to the names the bindings look for. */
+function buildWindowsLibraries() {
+  const library = (part) => join(sokol, part, `sokol_${part}_windows_x64_d3d11_release.lib`)
+  if (PARTS.every((part) => existsSync(library(part)))) return
+  const vswhere = find('Visual Studio Build Tools', [join(process.env['ProgramFiles(x86)'], 'Microsoft Visual Studio/Installer/vswhere.exe')])
+  const { stdout } = spawnSync(vswhere, ['-products', '*', '-latest', '-property', 'installationPath'], { encoding: 'utf8' })
+  const setup = find('The C++ compiler', [join(stdout.trim(), 'VC/Auxiliary/Build/vcvars64.bat')])
+  const script = join(out, 'libraries.cmd')
+  const lines = PARTS.flatMap((part) => [
+    `cl /nologo /c /O2 /DNDEBUG /DIMPL /DSOKOL_D3D11 "c\\sokol_${part}.c" /Fo"${join(out, part)}.obj" || exit /b 1`,
+    `lib /nologo /OUT:"${library(part)}" "${join(out, part)}.obj" || exit /b 1`,
+  ])
+  writeFileSync(script, ['@echo off', `call "${setup}" >nul 2>nul || exit /b 1`, ...lines, ''].join('\r\n'))
+  run('cmd.exe', ['/d', '/c', script], sokol)
+  for (const file of [script, ...PARTS.map((part) => `${join(out, part)}.obj`)]) rmSync(file)
+}
+
+function buildDesktop() {
+  if (!windows) fail("Only Windows is set up here. On a Mac or Linux, run the bindings' own build_clibs script first.")
+  buildWindowsLibraries()
+  const exe = join(out, 'grid.exe')
+  odin(['-o:speed', `-out:${exe}`])
+  console.log(`grid.exe: ${kB(statSync(exe).size)}`)
+  return exe
+}
+
+/** Odin compiles the program to a wasm object, then Emscripten compiles sokol and links the two. */
+function buildWeb() {
+  const web = join(out, 'web')
+  mkdirSync(web, { recursive: true })
+  const object = join(out, 'grid.o')
+  odin(['-target:freestanding_wasm32', '-build-mode:obj', '-no-entry-point', '-o:size', `-out:${object}`])
+
+  const emsdk = find('Emscripten (https://emscripten.org)', [process.env.EMSDK, join(homedir(), 'emsdk')])
+  // Emscripten is run through its own Python where it has one, as on Windows.
+  const pythons = join(emsdk, 'python')
+  const python = existsSync(pythons)
+    ? join(pythons, readdirSync(pythons).sort().at(-1), windows ? 'python.exe' : 'bin/python3')
+    : 'python3'
+  process.env.EM_CONFIG = join(emsdk, '.emscripten')
+  process.env.EMSDK_PYTHON = python // for the tools that Emscripten starts itself
+  run(python, [
+    join(emsdk, 'upstream/emscripten/emcc.py'),
+    object,
+    join(here, 'web/main.c'),
+    ...PARTS.map((part) => join(sokol, `c/sokol_${part}.c`)),
+    '-DIMPL', '-DSOKOL_GLES3', '-DNDEBUG', '-Os', '-flto',
+    '-sUSE_WEBGL2=1', '-sFILESYSTEM=0', '-sMALLOC=emmalloc', '-sENVIRONMENT=web',
+    '--shell-file', join(here, 'web/shell.html'),
+    '-o', join(web, 'index.html'),
+  ])
+  for (const file of ['index.html', 'index.js', 'index.wasm']) {
+    const path = join(web, file)
+    console.log(`${file}: ${kB(statSync(path).size)}, ${kB(gzipSync(readFileSync(path)).length)} gzipped`)
+  }
+}
+
+const task = process.argv[2]
+if (!['run', 'desktop', 'web'].includes(task)) fail('Use: node odin/build.mjs run | desktop | web')
+mkdirSync(out, { recursive: true })
+fetchSokol()
+if (task === 'web') buildWeb()
+else {
+  const exe = buildDesktop()
+  if (task === 'run') run(exe, [])
+}
