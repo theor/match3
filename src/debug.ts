@@ -15,11 +15,15 @@ export type DebugHooks = {
   /** Rebuilds a game at once, ready to play on from its last move. */
   resume: (replay: Replay) => void
   watch: (replay: Replay) => Promise<void>
+  /** Whether this board is saved and can earn stars. */
+  counts: () => boolean
+  unlockAll: () => void
+  clearProgress: () => void
 }
 
 const MAX_SEED = 0xffffffff
 
-export function addDebugMenu({ view, state, replay, play, resume, watch }: DebugHooks) {
+export function addDebugMenu({ view, state, replay, play, resume, watch, counts, unlockAll, clearProgress }: DebugHooks) {
   const app = document.getElementById('app')!
   app.insertAdjacentHTML('beforeend', `
     <button id="debug-open" aria-expanded="false" aria-controls="debug">Debug</button>
@@ -49,6 +53,12 @@ export function addDebugMenu({ view, state, replay, play, resume, watch }: Debug
         <button data-do="watch">Watch</button>
         <button data-do="resume">Jump to end</button>
         <button data-do="copy-link">Copy board link</button>
+      </div>
+
+      <h2>Saved progress</h2>
+      <div class="row">
+        <button data-do="unlock">Unlock all levels</button>
+        <button data-do="clear">Erase progress</button>
       </div>
 
       <h2>Animation speed</h2>
@@ -110,6 +120,8 @@ export function addDebugMenu({ view, state, replay, play, resume, watch }: Debug
       void watch(r)
     },
     resume: () => resume(decodeReplay(replayInput.value)),
+    unlock: unlockAll,
+    clear: clearProgress,
     'copy-link': async () => {
       const link = `${location.origin}${location.pathname}?level=${state().level}&seed=${state().seed}`
       try {
@@ -167,6 +179,7 @@ export function addDebugMenu({ view, state, replay, play, resume, watch }: Debug
     const same = hashState(runReplay(r)) === hashState(s)
     $('debug-info').textContent = [
       `Moves made   ${r.moves.length}, ${s.movesLeft} left (${s.status})`,
+      `Counts       ${counts() ? 'yes' : 'no, progress is left alone'}`,
       `State hash   ${hashState(s)}`,
       `Replay match ${same ? 'yes' : 'NO'}`,
       `Speed        ${speedText || '…'}`,

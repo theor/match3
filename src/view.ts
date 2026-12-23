@@ -25,6 +25,8 @@ const easeOutBack = (k: number) => 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2
 export class BoardView {
   /** For the debug menu: 1 is normal. */
   speed = 1
+  /** Stops drawing while something covers the board. */
+  asleep = false
   private renderer: THREE.WebGLRenderer
   private scene = new THREE.Scene()
   private camera = new THREE.OrthographicCamera()
@@ -347,6 +349,7 @@ export class BoardView {
   private frame = (now: number) => {
     const dt = Math.min((now - this.last) / 1000, 0.05) // no jump after the app was in the background
     this.last = now
+    if (this.asleep) return void requestAnimationFrame(this.frame)
     for (const { face } of this.tiles.values()) if (face) face.idle(now / 1000, calm.matches)
     for (const face of this.doomed) face.idle(now / 1000, calm.matches)
     const running = this.tweens

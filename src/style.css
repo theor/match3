@@ -88,7 +88,7 @@ body {
   height: 40px;
 }
 
-/* Three goals still have to fit between the moves and the restart button. */
+/* Three goals still have to fit between the moves and the pause button. */
 #goals:has(> :nth-child(3)) {
   gap: 10px;
 }
@@ -112,11 +112,21 @@ button {
   cursor: pointer;
 }
 
-#restart {
+#pause {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  font-size: 24px;
+}
+
+#pause i {
+  width: 6px;
+  height: 18px;
+  border-radius: 3px;
+  background: #fff;
 }
 
 #overlay {
@@ -133,6 +143,17 @@ button {
 
 #overlay[hidden] {
   display: none;
+}
+
+#overlay .stars {
+  font-size: 56px;
+  line-height: 1;
+}
+
+#overlay-buttons {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
 }
 
 #overlay p {
