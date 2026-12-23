@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { LEVELS } from './levels'
-import { playBot } from './testBot'
 import {
-  applyMove, canTap, createGame, decodeReplay, encodeReplay, hashState, runReplay,
+  LEVEL_COUNT, applyMove, canTap, createGame, decodeReplay, encodeReplay, hashState, runReplay,
   type State, type Tile,
 } from './rules'
 
@@ -149,22 +147,22 @@ describe('rules', () => {
 
 describe('replays', () => {
   it('rebuild the exact same state from level, seed and moves', () => {
-    for (let level = 1; level <= LEVELS.length; level++) {
-      const { s, moves } = playBot(level, level * 1234567)
+    for (let level = 1; level <= LEVEL_COUNT; level++) {
+      const s = createGame(level, level * 1234567)
+      const moves: number[] = []
+      while (s.status === 'playing') {
+        const able = s.cells.flatMap((_, i) => (canTap(s, i) ? [i] : []))
+        moves.push(able[(moves.length * 7919) % able.length])
+        applyMove(s, moves[moves.length - 1])
+      }
       const code = encodeReplay({ level, seed: s.seed, moves })
       expect(runReplay(decodeReplay(code))).toEqual(s)
     }
   })
 
-  // If this fails, old replay codes no longer work: bump RULES_VERSION, then update it with `npx vitest run -u`.
+  // If this fails, old replay codes no longer work: bump RULES_VERSION and record a new one.
   it('have not changed since they were recorded', () => {
-    const { s, moves } = playBot(2, 42)
-    expect([encodeReplay({ level: 2, seed: 42, moves }), hashState(s)]).toMatchInlineSnapshot(`
-      [
-        "1-2-16-0g180g1t0g0e061s0k1g1g1n1u060c0b",
-        "c161c0b7",
-      ]
-    `)
+    expect(hashState(runReplay(decodeReplay('1-2-16-0g180g1t0g0e061s0k1g1g1n1u060c0b')))).toBe('c161c0b7')
   })
 
   it('refuse bad codes and impossible moves', () => {

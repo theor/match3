@@ -1,6 +1,5 @@
 import './debug.css'
-import { LEVELS } from './levels'
-import { decodeReplay, encodeReplay, hashState, runReplay, type Replay, type State } from './rules'
+import { LEVEL_COUNT, decodeReplay, encodeReplay, hashState, runReplay, type Replay, type State } from './rules'
 import type { BoardView } from './view'
 
 // Loaded only by the dev server, or in a build opened with ?debug.
@@ -66,7 +65,7 @@ export function addDebugMenu({ view, state, replay, play, resume, watch }: Debug
   const replayInput = $<HTMLInputElement>('debug-replay')
   const say = (text: string) => ($('debug-message').textContent = text)
 
-  const levelButtons = LEVELS.map((_, i) => {
+  const levelButtons = Array.from({ length: LEVEL_COUNT }, (_, i) => {
     const b = document.createElement('button')
     b.textContent = String(i + 1)
     b.setAttribute('aria-label', `Go to level ${i + 1}`)
@@ -90,7 +89,7 @@ export function addDebugMenu({ view, state, replay, play, resume, watch }: Debug
     return seed
   }
 
-  const step = (by: number) => play(((state().level - 1 + by + LEVELS.length) % LEVELS.length) + 1)
+  const step = (by: number) => play(((state().level - 1 + by + LEVEL_COUNT) % LEVEL_COUNT) + 1)
 
   const actions: Record<string, () => unknown> = {
     close: () => toggle(false),

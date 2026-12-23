@@ -1,8 +1,7 @@
-import { LEVELS } from './levels'
 import { TILE_COLORS } from './animals'
 import { makeIceBlock, makeTile, renderIcons } from './meshes'
 import {
-  applyMove, createGame, decodeReplay, encodeReplay, hashState, runReplay,
+  LEVEL_COUNT, applyMove, createGame, decodeReplay, encodeReplay, hashState, runReplay,
   type Goal, type Replay, type State,
 } from './rules'
 import { BoardView } from './view'
@@ -108,7 +107,7 @@ function drawHud() {
 
 function showEnd() {
   const won = state.status === 'won'
-  const lastLevel = state.level === LEVELS.length
+  const lastLevel = state.level === LEVEL_COUNT
   const { level } = state
   $('overlay-title').textContent = won ? 'Level cleared!' : state.status === 'lost' ? 'Out of moves' : 'End of replay'
   $('overlay-text').textContent = won ? `${state.movesLeft} moves left over` : 'So close. Give it another go!'
