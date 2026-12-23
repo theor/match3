@@ -19,6 +19,8 @@ const calm = window.matchMedia('(prefers-reduced-motion: reduce)')
 const easeOutBack = (k: number) => 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2
 
 export class BoardView {
+  /** For the debug menu: 1 is normal. */
+  speed = 1
   private renderer: THREE.WebGLRenderer
   private scene = new THREE.Scene()
   private camera = new THREE.OrthographicCamera()
@@ -47,6 +49,10 @@ export class BoardView {
     requestAnimationFrame(this.frame)
   }
 
+  get drawCalls() {
+    return this.renderer.info.render.calls
+  }
+
   /** Shows a state at once, dropping any animation still running. */
   reset(s: State) {
     this.tweens = []
@@ -61,7 +67,7 @@ export class BoardView {
       new THREE.MeshBasicMaterial({ color: 0x4b3a78 }),
     )
     back.position.set((s.width - 1) / 2, (s.height - 1) / 2, -1)
-    this.group.add(back, this.hints.group)
+    this.group.add(back)
 
     s.cells.forEach((tile, i) => tile && this.add(tile, i % s.width, Math.floor(i / s.width)))
     this.layout()
@@ -311,12 +317,12 @@ export class BoardView {
   private frame = (now: number) => {
     const dt = Math.min((now - this.last) / 1000, 0.05) // no jump after the app was in the background
     this.last = now
-    for (const { face } of this.tiles.values()) if (face?.root.visible) face.idle(now / 1000, calm.matches)
+    for (const { face } of this.tiles.values()) if (face) face.idle(now / 1000, calm.matches)
     for (const face of this.doomed) face.idle(now / 1000, calm.matches)
     const running = this.tweens
     this.tweens = []
     const alive = running.filter((tw) => {
-      tw.t += dt
+      tw.t += dt * this.speed
       if (tw.t < 0) return true
       const k = tw.duration ? Math.min(1, tw.t / tw.duration) : 1
       tw.update(k)

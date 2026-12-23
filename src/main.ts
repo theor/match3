@@ -42,6 +42,17 @@ function play(level: number, seed = newSeed()) {
   open(level, seed)
 }
 
+/** Rebuilds a game from its moves at once, to play on from there. */
+function resume(replay: Replay) {
+  const rebuilt = runReplay(replay) // throws on a broken code before anything changes
+  play(replay.level, replay.seed)
+  state = rebuilt
+  moves = [...replay.moves]
+  drawHud()
+  view.reset(state)
+  if (state.status !== 'playing') showEnd()
+}
+
 async function tap(index: number) {
   const steps = applyMove(state, index)
   if (!steps) return view.refuse(state, index)
@@ -136,6 +147,11 @@ function fallback(error: unknown) {
   play(1)
 }
 
+if (import.meta.env.DEV || params.has('debug')) {
+  void import('./debug').then(({ addDebugMenu }) =>
+    addDebugMenu({ view, state: () => state, replay: currentReplay, play, resume, watch }),
+  )
+}
 if (import.meta.env.DEV) {
   Object.assign(window, {
     blast: { state: () => state, code: () => encodeReplay(currentReplay()), hash: () => hashState(state), busy: () => busy || watching },
