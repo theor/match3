@@ -10,6 +10,9 @@ package rules
 MAX_CELLS :: 128
 MAX_GOALS :: 8
 
+// Which cells of a board: fast to copy and to look up, for the bots.
+Cells :: bit_set[0 ..< MAX_CELLS;u128]
+
 Kind :: enum u8 {
 	None,
 	Animal,
@@ -63,8 +66,8 @@ Log :: [dynamic; 1024]Event
 
 // Cells in the order they were found, and which ones those are.
 Group :: struct {
-	cells: [dynamic; MAX_CELLS]int,
-	has:   [MAX_CELLS]bool,
+	cells: [dynamic; MAX_CELLS]u8,
+	has:   Cells,
 }
 
 Booster :: enum u8 {
@@ -81,7 +84,7 @@ State :: struct {
 	moves_left:    u32,
 	status:        Status,
 	goals:         [dynamic; MAX_GOALS]Goal,
-	holes:         [MAX_CELLS]bool, // not part of the board
+	holes:         Cells, // not part of the board
 	cells:         [MAX_CELLS]Tile, // row by row from the bottom: index = y * width + x
 }
 
@@ -114,9 +117,9 @@ emit :: proc(log: ^Log, kind: Event_Kind, a: u32 = 0, b := 0, c := 0) {
 
 @(private)
 add :: proc(g: ^Group, i: int) {
-	if g.has[i] do return
-	g.has[i] = true
-	append(&g.cells, i)
+	if i in g.has do return
+	g.has += {i}
+	append(&g.cells, u8(i))
 }
 
 // ---------- Setup ----------
@@ -129,11 +132,11 @@ create :: proc(level: ^Level, seed: u32) -> (s: State) {
 	s.moves_left = level.moves
 	s.goals = level.goals
 	s.holes = level.holes
-	for i in 0 ..< count(&s) do if level.crates[i] do s.cells[i] = new_tile(&s, .Crate, 0)
+	for i in 0 ..< count(&s) do if i in level.crates do s.cells[i] = new_tile(&s, .Crate, 0)
 	for i in 0 ..< count(&s) {
-		if s.cells[i].kind != .None || s.holes[i] do continue
+		if s.cells[i].kind != .None || i in s.holes do continue
 		s.cells[i] = new_tile(&s, .Animal, random_int(&s, s.colors))
-		s.cells[i].frozen = level.frozen[i]
+		s.cells[i].frozen = i in level.frozen
 	}
 	shuffle_if_stuck(&s, nil)
 	return
@@ -178,7 +181,7 @@ group_at :: proc(s: ^State, start: int) -> (out: Group) {
 	if first.kind == .None || first.kind == .Crate do return
 	add(&out, start)
 	for k := 0; k < len(out.cells); k += 1 {
-		near := neighbors(s, out.cells[k])
+		near := neighbors(s, int(out.cells[k]))
 		for n in near do if joins(first, s.cells[n]) do add(&out, n)
 	}
 	return
@@ -208,12 +211,18 @@ is_stuck :: proc(s: ^State) -> bool {
 // Plays a tap on a cell. Returns false if the tap does nothing.
 play :: proc(s: ^State, index: int, log: ^Log) -> bool {
 	if !can_tap(s, index) do return false
+	blast(s, index, log)
+	settle(s, log)
+	return true
+}
+
+// The first half of a move: everything that clears. All goal progress happens here.
+// Only for a cell that can be tapped.
+blast :: proc(s: ^State, index: int, log: ^Log) {
 	s.moves_left -= 1
 	if is_booster(s.cells[index]) do fire(s, index, log)
 	else do clear_group(s, index, log)
 	emit(log, .Clear_Done)
-	settle(s, log)
-	return true
 }
 
 @(private)
@@ -262,7 +271,8 @@ clear_group :: proc(s: ^State, index: int, log: ^Log) {
 	color := s.cells[index].color
 	group := group_at(s, index)
 	crates: Group
-	for i in group.cells {
+	for cell in group.cells {
+		i := int(cell)
 		near := neighbors(s, i)
 		for n in near do if s.cells[n].kind == .Crate do add(&crates, n)
 	}
@@ -270,7 +280,8 @@ clear_group :: proc(s: ^State, index: int, log: ^Log) {
 	// Frozen animals only thaw, and don't count towards a booster.
 	cleared := 0
 	at := 0 // the tapped cell, or the nearest one that wasn't frozen
-	for i in group.cells {
+	for cell in group.cells {
+		i := int(cell)
 		if s.cells[i].frozen {
 			thaw(s, i, 0, log)
 			continue
@@ -279,7 +290,7 @@ clear_group :: proc(s: ^State, index: int, log: ^Log) {
 		cleared += 1
 		emit(log, .Cleared, remove(s, i).id, i, 0)
 	}
-	for i in crates.cells do emit(log, .Cleared, remove(s, i).id, i, 1)
+	for i in crates.cells do emit(log, .Cleared, remove(s, int(i)).id, int(i), 1)
 
 	kind: Kind
 	switch booster_for(cleared) {
@@ -302,10 +313,10 @@ clear_group :: proc(s: ^State, index: int, log: ^Log) {
 fall :: proc(s: ^State, log: ^Log) {
 	emit(log, .Fall_Begin)
 	for x in 0 ..< s.width {
-		column: [dynamic; MAX_CELLS]int // the cells of this column that exist, from the bottom
+		column: [dynamic; MAX_CELLS]u8 // the cells of this column that exist, from the bottom
 		for y in 0 ..< s.height {
 			i := y * s.width + x
-			if !s.holes[i] do append(&column, i)
+			if i not_in s.holes do append(&column, u8(i))
 		}
 		if len(column) == 0 do continue
 
@@ -318,15 +329,15 @@ fall :: proc(s: ^State, log: ^Log) {
 			} else if free != k {
 				s.cells[index] = {}
 				s.cells[column[free]] = tile
-				emit(log, .Moved, tile.id, column[free])
+				emit(log, .Moved, tile.id, int(column[free]))
 			}
 			free += 1
 		}
-		top := column[len(column) - 1] / s.width
+		top := int(column[len(column) - 1]) / s.width
 		for k in free ..< len(column) {
 			tile := new_tile(s, .Animal, random_int(s, s.colors))
 			s.cells[column[k]] = tile
-			emit(log, .Spawned, transmute(u32)tile, column[k], top + k - free + 1)
+			emit(log, .Spawned, transmute(u32)tile, int(column[k]), top + k - free + 1)
 		}
 	}
 }
@@ -356,15 +367,15 @@ Firing :: struct {
 		tile:        Tile,
 		index, tick: int,
 	},
-	thawed: [MAX_CELLS]bool,
+	thawed: Cells,
 }
 
 // Ice takes the blast for its animal, and protects it for the rest of the move.
 @(private)
 shielded :: proc(f: ^Firing, i, tick: int) -> bool {
-	if f.thawed[i] do return true
+	if i in f.thawed do return true
 	if !f.s.cells[i].frozen do return false
-	f.thawed[i] = true
+	f.thawed += {i}
 	thaw(f.s, i, tick, f.log)
 	return true
 }
@@ -435,7 +446,8 @@ merge :: proc(f: ^Firing, index: int, group: ^Group) {
 	x, y := index % s.width, index / s.width
 	discos, bombs: int
 	disco_color: u32
-	for i in group.cells {
+	for cell in group.cells {
+		i := int(cell)
 		tile := remove(s, i)
 		emit(f.log, .Cleared, tile.id, i, 0)
 		if tile.kind == .Bomb do bombs += 1
@@ -459,14 +471,15 @@ merge :: proc(f: ^Firing, index: int, group: ^Group) {
 			if s.cells[i].kind == .Animal && s.cells[i].color == disco_color && !shielded(f, i, 1) do add(&targets, i)
 		}
 		emit(f.log, .Transform_Begin)
-		for i in targets.cells {
+		for cell in targets.cells {
+			i := int(cell)
 			tile := remove(s, i) // counts towards the goal
 			tile.kind = .Bomb if bombs > 0 else random_rocket(s)
 			s.cells[i] = tile
 			emit(f.log, .Transformed, u32(i), int(transmute(u32)tile))
 		}
 		emit(f.log, .Blast, u32(Kind.Disco), index, 0)
-		for i, k in targets.cells do hit(f, i, k + 1)
+		for i, k in targets.cells do hit(f, int(i), k + 1)
 	case bombs >= 2:
 		blast_square(f, x, y, 2, 1)
 	case bombs == 1:

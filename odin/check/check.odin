@@ -21,7 +21,7 @@ load :: proc() -> (s: rules.State) {
 	for i in 0 ..< int(board[7]) do append(&s.goals, rules.Goal{board[HEADER + 2 * i], board[HEADER + 2 * i + 1]})
 	for i in 0 ..< rules.count(&s) {
 		cell := board[CELLS + i]
-		if cell & 7 == HOLE do s.holes[i] = true
+		if cell & 7 == HOLE do s.holes += {i}
 		else do s.cells[i] = transmute(rules.Tile)cell
 	}
 	return
@@ -31,7 +31,7 @@ save :: proc(s: ^rules.State) {
 	header := [HEADER]u32{s.rng, s.next_id, u32(s.width), u32(s.height), s.colors, s.moves_left, u32(s.status), u32(len(s.goals)), 0}
 	copy(board[:], header[:])
 	for g, i in s.goals do board[HEADER + 2 * i], board[HEADER + 2 * i + 1] = g.target, g.left
-	for i in 0 ..< rules.count(s) do board[CELLS + i] = HOLE if s.holes[i] else transmute(u32)s.cells[i]
+	for i in 0 ..< rules.count(s) do board[CELLS + i] = HOLE if i in s.holes else transmute(u32)s.cells[i]
 }
 
 @(export)

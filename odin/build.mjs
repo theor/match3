@@ -1,7 +1,8 @@
 // node odin/build.mjs run        builds the desktop version and opens it. Also: run LEVEL SEED, or run REPLAY-CODE
 // node odin/build.mjs desktop    builds odin/out/animal-blast.exe
 // node odin/build.mjs web        builds odin/out/web, to be put on a web server
-// node odin/build.mjs test       plays the rules against the web game's, and whole games without a window
+// node odin/build.mjs test       plays the rules against the web game's, whole games without a window, and the bots
+// node odin/build.mjs balance    measures how hard the levels are, see README.md
 // node odin/build.mjs shader     translates shader.glsl again, with the sokol-shdc that SHDC points to
 // Odin and Emscripten are found through ODIN and EMSDK, or in the home folder; git through GIT or the PATH.
 
@@ -118,6 +119,15 @@ function test() {
   if (windows) buildWindowsLibraries()
   // One at a time, because the tests share the board.
   odin(['-o:speed', '-define:ODIN_TEST_THREADS=1', `-out:${join(out, 'test.exe')}`], 'test')
+  for (const folder of ['bots', 'balance']) odin(['-o:speed', `-out:${join(out, `test-${folder}.exe`)}`], 'test', folder)
+}
+
+function balance(args) {
+  const exe = join(out, windows ? 'balance.exe' : 'balance')
+  odin(['-o:speed', '-microarch:native', '-no-bounds-check', `-out:${exe}`], 'build', 'balance')
+  run(exe, args)
+  // The web game has to get the new limits too, or the tests will find a difference.
+  if (args.includes('--apply')) run(process.execPath, [join(here, '../engine/run.mjs'), 'build'])
 }
 
 function translateShader() {
@@ -126,10 +136,11 @@ function translateShader() {
 }
 
 const [task, ...words] = process.argv.slice(2)
-if (!['run', 'desktop', 'web', 'test', 'shader'].includes(task)) fail('Use: node odin/build.mjs run | desktop | web | test | shader')
+if (!['run', 'desktop', 'web', 'test', 'balance', 'shader'].includes(task)) fail('Use: node odin/build.mjs run | desktop | web | test | balance | shader')
 mkdirSync(out, { recursive: true })
-fetchSokol()
-if (task === 'web') buildWeb()
+if (task !== 'balance') fetchSokol()
+if (task === 'balance') balance(words)
+else if (task === 'web') buildWeb()
 else if (task === 'test') test()
 else if (task === 'shader') translateShader()
 else {

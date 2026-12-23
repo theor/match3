@@ -440,7 +440,7 @@ on_finish :: proc(tw: ^Tween) {
 
 // `board` is the middle of the bottom left cell.
 board_put :: proc(board: Place, now: f64) {
-	for i in 0 ..< rules.count(&state) do if !state.holes[i] {
+	for i in 0 ..< rules.count(&state) do if i not_in state.holes {
 		put(.Board, shape.backing, moved(board, spot(i).x, spot(i).y, -1))
 	}
 	for v in views {

@@ -3,20 +3,23 @@ package rules
 // Reads engine/levels.txt, which is inside the program, when it starts. The format is explained in that file.
 
 Level :: struct {
+	name:                  string,
 	width, height:         int,
 	colors, moves:         u32,
 	goals:                 [dynamic; MAX_GOALS]Goal,
-	crates, holes, frozen: [MAX_CELLS]bool,
+	crates, holes, frozen: Cells,
 }
 
 levels: [dynamic; 200]Level
+
+LEVELS_TEXT :: #load("../../engine/levels.txt", string)
 
 @(private)
 ANIMALS := [5]string{"red panda", "cat", "frog", "penguin", "bunny"}
 
 load_levels :: proc() {
 	clear(&levels)
-	rest := #load("../../engine/levels.txt", string)
+	rest := LEVELS_TEXT
 	text: string
 	reading := false
 	for len(rest) > 0 {
@@ -41,7 +44,7 @@ load_levels :: proc() {
 @(private)
 read_header :: proc(level: ^Level, line: string) {
 	rest := line
-	cut(&rest, ':')
+	level.name = cut(&rest, ':')
 	for len(rest) > 0 {
 		words := trim(cut(&rest, ','))
 		space := len(words) - 1
@@ -76,13 +79,13 @@ read_drawing :: proc(level: ^Level, text: string) {
 			switch line[x] {
 			case '.':
 			case '#':
-				level.crates[i] = true
+				level.crates += {i}
 				crates += 1
 			case '*':
-				level.frozen[i] = true
+				level.frozen += {i}
 				frozen += 1
 			case '_':
-				level.holes[i] = true
+				level.holes += {i}
 			case:
 				panic("levels.txt has an unknown cell")
 			}
@@ -96,6 +99,7 @@ read_drawing :: proc(level: ^Level, text: string) {
 	if frozen > 0 do append(&level.goals, Goal{ICE_GOAL, frozen})
 	for g in goals do append(&level.goals, g)
 	assert(len(level.goals) > 0, "levels.txt has a level without goals")
+	for g in level.goals do assert(g.target >= len(ANIMALS) || g.target < level.colors, "levels.txt has a goal for an animal that isn't in its level")
 }
 
 // ---------- Text, without allocating ----------
