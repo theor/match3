@@ -69,6 +69,73 @@ describe('rules', () => {
     expect(t.goals[0].left).toBe(99)
   })
 
+  it('drops tiles behind holes and refills each column from its own top', () => {
+    const s = boardFrom('ccf', 'ffp', 'rrb')
+    const [behind, short] = [s.cells[6]!.id, s.cells[4]!.id]
+    s.holes = [3, 7] // a gap in the first column, and the top of the second
+    s.cells[3] = s.cells[7] = null
+    const steps = applyMove(s, 0)!
+    expect(s.cells[0]!.id).toBe(behind)
+    expect(s.cells[1]!.id).toBe(short)
+    expect(s.cells[3]).toBeNull()
+    expect(s.cells[7]).toBeNull()
+    const fall = steps.find((st) => st.type === 'fall')!
+    expect(fall.spawns.map(({ index, fromY }) => [index, fromY])).toEqual([[6, 3], [4, 2]])
+  })
+
+  describe('ice', () => {
+    const freeze = (s: State, ...cells: number[]) => {
+      for (const i of cells) s.cells[i]!.frozen = true
+      s.goals = [{ target: 'ice', left: cells.length }, { target: 0, left: 9 }]
+      return s
+    }
+
+    it('thaws on the first blast and clears on the second', () => {
+      const s = freeze(boardFrom('cfp', 'rrr'), 1)
+      const id = s.cells[1]!.id
+      expect(clearedBy(s, 0)).toEqual([0, 2])
+      expect(s.cells[1]).toEqual({ id, type: 'animal', color: 0 })
+      expect(s.goals.map((g) => g.left)).toEqual([0, 7])
+
+      s.cells[0] = { id: 999, type: 'animal', color: 0 }
+      expect(clearedBy(s, 0)).toContain(1)
+    })
+
+    it('falls with its ice still on', () => {
+      const s = freeze(boardFrom('fcp', 'bpc', 'rrf'), 3)
+      const [ice, above] = [s.cells[3]!, s.cells[6]!]
+      applyMove(s, 0)
+      expect(s.cells[0]).toBe(ice)
+      expect(s.cells[0]!.frozen).toBe(true)
+      expect(s.cells[3]).toBe(above)
+      expect(s.goals[0].left).toBe(1)
+    })
+
+    it('thaws only once in a move, however many blasts arrive', () => {
+      const s = freeze(boardFrom('cfpc', 'fpcf', 'BBcf'), 5)
+      const id = s.cells[5]!.id
+      expect(clearedBy(s, 0)).not.toContain(5)
+      expect(s.cells.some((t) => t?.id === id && !t.frozen)).toBe(true)
+
+      const all = freeze(boardFrom('cfpc', 'fpcf', 'DDcf'), 5, 10)
+      expect(clearedBy(all, 0)).toHaveLength(10)
+    })
+
+    it('counts only cleared animals towards a booster, and puts it on a cleared cell', () => {
+      const four = freeze(boardFrom('rrrrrc'), 2)
+      expect(applyMove(four, 0)![0]).not.toHaveProperty('created')
+      const five = freeze(boardFrom('rrrrrrc'), 0)
+      expect(applyMove(five, 0)![0]).toMatchObject({ created: { index: 1 } })
+    })
+
+    it('thaws a frozen target instead of turning it into a booster', () => {
+      const s = freeze(boardFrom('rfpc', 'fpcr', 'DBcf'), 7)
+      const steps = applyMove(s, 0)!
+      expect(steps[0]).toMatchObject({ type: 'transform', tiles: [{ index: 8 }] })
+      expect(steps[1]).toMatchObject({ type: 'clear', thawed: [{ index: 7 }] })
+    })
+  })
+
   it('shuffles when nothing can be tapped', () => {
     const s = boardFrom('rrcf', 'cfcf', 'fcfc')
     for (let seed = 0; seed < 200; seed++) {

@@ -9,8 +9,19 @@ export const WHITE = 0xffffff
 export const FRONT = 0.24 // z of a tile's face
 
 export const material = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 45, specular: 0x333333 })
-/** The same look for things that fly past the board's top edge, where `material` is cut off. */
+/** The same look for things that fly outside the board. */
 export const freeMaterial = material.clone()
+
+/** Marks where the board is, so tiles waiting above it or passing behind a hole stay hidden. */
+export const boardMaterial = new THREE.MeshBasicMaterial({
+  color: 0x4b3a78,
+  stencilWrite: true,
+  stencilRef: 1,
+  stencilZPass: THREE.ReplaceStencilOp,
+})
+material.stencilWrite = true
+material.stencilRef = 1
+material.stencilFunc = THREE.EqualStencilFunc
 
 export function paint(geometry: THREE.BufferGeometry, color: number): THREE.BufferGeometry {
   const g = geometry.index ? geometry.toNonIndexed() : geometry

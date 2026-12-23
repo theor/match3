@@ -204,6 +204,8 @@ export class Face {
   readonly root = new THREE.Group()
   /** Set while a blast is on its way to this tile. */
   scared = false
+  /** In ice: no blinking and no moving. */
+  frozen = false
 
   private body = new THREE.Group()
   private eyes: THREE.Mesh
@@ -242,6 +244,7 @@ export class Face {
 
   /** Blinks, breathes and now and then does something in character. `now` is in seconds. */
   idle(now: number, calm: boolean) {
+    if (this.frozen) return this.pose({})
     if (this.scared) {
       return this.pose({ open: 1.3, x: calm ? 0 : 0.018 * Math.sin(now * 70 + this.phase), earL: 0.3, earR: 0.3 })
     }

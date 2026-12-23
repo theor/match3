@@ -1,8 +1,9 @@
 import * as THREE from 'three'
 import type { Face } from './animals'
 import { Hints } from './hints'
+import { ICE_COLOR } from './ice'
 import { addLights, colorOf, makeTile, restyle } from './meshes'
-import { material } from './parts'
+import { boardMaterial } from './parts'
 import { type Blast, type State, type Step, type Tile } from './rules'
 
 // Draws a State and animates Steps. It never decides anything about the game,
@@ -12,7 +13,7 @@ const TICK = 0.04
 const MARGIN = 0.3
 
 type Tween = { t: number; duration: number; update: (k: number) => void; done: () => void }
-type View = { mesh: THREE.Mesh; tile: Tile; face?: Face }
+type View = { mesh: THREE.Mesh; tile: Tile; face?: Face; ice?: THREE.Mesh }
 
 const calm = window.matchMedia('(prefers-reduced-motion: reduce)')
 
@@ -30,18 +31,15 @@ export class BoardView {
   private doomed = new Set<Face>()
   private tweens: Tween[] = []
   private hints = new Hints()
-  private clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0)
+  private backing = new THREE.ShapeGeometry(roundedRect(1.3, 1.3, 0.3))
   private chip = new THREE.SphereGeometry(0.09, 8, 6)
   private last = performance.now()
   private width = 8
   private height = 9
 
   constructor(private canvas: HTMLCanvasElement, private topInset: () => number) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true })
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, stencil: true })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
-    // New tiles drop in from behind the board's top edge.
-    this.renderer.localClippingEnabled = true
-    material.clippingPlanes = [this.clip]
     addLights(this.scene)
     this.scene.add(this.group)
     this.camera.position.z = 20
@@ -62,12 +60,14 @@ export class BoardView {
     this.width = s.width
     this.height = s.height
 
-    const back = new THREE.Mesh(
-      new THREE.ShapeGeometry(roundedRect(s.width + 0.3, s.height + 0.3, 0.3)),
-      new THREE.MeshBasicMaterial({ color: 0x4b3a78 }),
-    )
-    back.position.set((s.width - 1) / 2, (s.height - 1) / 2, -1)
-    this.group.add(back)
+    // The board's shape: one rounded square behind each cell, overlapping its neighbours.
+    s.cells.forEach((_, i) => {
+      if (s.holes?.includes(i)) return
+      const back = new THREE.Mesh(this.backing, boardMaterial)
+      back.position.set(i % s.width, Math.floor(i / s.width), -1)
+      back.renderOrder = -1
+      this.group.add(back)
+    })
 
     s.cells.forEach((tile, i) => tile && this.add(tile, i % s.width, Math.floor(i / s.width)))
     this.layout()
@@ -104,7 +104,7 @@ export class BoardView {
 
   // ---------- Steps ----------
 
-  private async playClear({ tiles, blasts, created }: Extract<Step, { type: 'clear' }>) {
+  private async playClear({ tiles, thawed, blasts, created }: Extract<Step, { type: 'clear' }>) {
     const waits: Promise<void>[] = blasts.map((b) => this.playBlast(b))
     for (const { id, tick } of tiles) {
       const view = this.tiles.get(id)
@@ -143,12 +143,29 @@ export class BoardView {
         }
       }
     }
+    for (const { id, tick } of thawed) waits.push(this.playThaw(this.tiles.get(id)!, tick * TICK))
     await Promise.all(waits)
     if (created) {
       const { x, y } = this.spot(created.index)
       const { mesh } = this.add(created.tile, x, y)
       await this.tween(0.2, (k) => mesh.scale.setScalar(Math.max(0.01, easeOutBack(k))))
     }
+  }
+
+  /** The ice swells and shatters, and the animal shakes itself awake. */
+  private playThaw(view: View, delay: number): Promise<void> {
+    const { mesh, face, ice } = view
+    return this.tween(0.14, (k) => ice?.scale.setScalar(1 + k * 0.18), delay).then(() => {
+      if (ice) mesh.remove(ice)
+      view.ice = undefined
+      this.burst(mesh.position, ICE_COLOR, 9)
+      if (!face) return
+      face.frozen = false
+      void this.tween(0.5, (k) => {
+        const shake = Math.sin(k * Math.PI * 8) * (1 - k)
+        face.pose({ tilt: calm.matches ? 0 : shake * 0.16, open: Math.min(1, 0.1 + k * 1.5), earL: shake * 0.3, earR: -shake * 0.3 })
+      })
+    })
   }
 
   private async playTransform({ tiles }: Extract<Step, { type: 'transform' }>) {
@@ -201,7 +218,7 @@ export class BoardView {
 
   private playBlast({ type, index, tick }: Blast): Promise<void> {
     const { x, y } = this.spot(index)
-    const glow = new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, opacity: 0.9, clippingPlanes: [this.clip] })
+    const glow = new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, opacity: 0.9 })
     if (type === 'rocketH' || type === 'rocketV') {
       const across = type === 'rocketH'
       const reach = across ? this.width : this.height
@@ -261,13 +278,13 @@ export class BoardView {
     }).then(() => this.group.remove(root))
   }
 
-  private burst(at: THREE.Vector3, color: number) {
+  private burst(at: THREE.Vector3, color: number, count = 5) {
     const mat = new THREE.MeshBasicMaterial({ color })
-    const chips = Array.from({ length: 5 }, (_, i) => {
+    const chips = Array.from({ length: count }, (_, i) => {
       const mesh = new THREE.Mesh(this.chip, mat)
       mesh.position.set(at.x, at.y, 1.5)
       this.group.add(mesh)
-      const angle = ((i + Math.random()) / 5) * Math.PI * 2
+      const angle = ((i + Math.random()) / count) * Math.PI * 2
       return { mesh, dx: Math.cos(angle), dy: Math.sin(angle) }
     })
     void this.tween(0.4, (k) => {
@@ -286,10 +303,10 @@ export class BoardView {
   private spot = (index: number) => ({ x: index % this.width, y: Math.floor(index / this.width) })
 
   private add(tile: Tile, x: number, y: number): View {
-    const { mesh, face } = makeTile(tile)
+    const { mesh, face, ice } = makeTile(tile)
     mesh.position.set(x, y, 0)
     this.group.add(mesh)
-    const view = { mesh, face, tile: { ...tile } }
+    const view = { mesh, face, ice, tile: { ...tile } }
     this.tiles.set(tile.id, view)
     return view
   }
@@ -311,7 +328,6 @@ export class BoardView {
     this.camera.bottom = -h / unit / 2
     this.camera.updateProjectionMatrix()
     this.group.position.set(-(this.width - 1) / 2, -(this.height - 1) / 2 - inset / unit / 2, 0)
-    this.clip.constant = this.group.position.y + this.height - 0.4
   }
 
   private frame = (now: number) => {

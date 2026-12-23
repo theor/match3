@@ -1,9 +1,9 @@
 import { LEVELS } from './levels'
 import { TILE_COLORS } from './animals'
-import { renderIcons } from './meshes'
+import { makeIceBlock, makeTile, renderIcons } from './meshes'
 import {
   applyMove, createGame, decodeReplay, encodeReplay, hashState, runReplay,
-  type Replay, type State,
+  type Goal, type Replay, type State,
 } from './rules'
 import { BoardView } from './view'
 
@@ -13,10 +13,17 @@ const overlay = $('overlay')
 const view = new BoardView(canvas, () => $('hud').offsetHeight)
 
 const animalNames = ['Red pandas', 'Cats', 'Frogs', 'Penguins', 'Bunnies']
-const icons = renderIcons([
-  ...TILE_COLORS.map((_, color) => ({ type: 'animal' as const, color })),
-  { type: 'crate', color: 0 },
+const [crateIcon, iceIcon, ...animalIcons] = renderIcons([
+  makeTile({ type: 'crate', color: 0 }).mesh,
+  makeIceBlock(),
+  ...TILE_COLORS.map((_, color) => makeTile({ type: 'animal', color }).mesh),
 ])
+
+function goalPicture(target: Goal['target']): { src: string; alt: string } {
+  if (target === 'crate') return { src: crateIcon, alt: 'Crates' }
+  if (target === 'ice') return { src: iceIcon, alt: 'Ice' }
+  return { src: animalIcons[target], alt: animalNames[target] }
+}
 
 let state: State
 let moves: number[] = []
@@ -90,8 +97,7 @@ function drawHud() {
     ...state.goals.map((g) => {
       const item = document.createElement('div')
       const img = document.createElement('img')
-      img.src = g.target === 'crate' ? icons[icons.length - 1] : icons[g.target]
-      img.alt = g.target === 'crate' ? 'Crates' : animalNames[g.target]
+      Object.assign(img, goalPicture(g.target))
       const count = document.createElement('b')
       count.textContent = g.left ? String(g.left) : '✓'
       item.append(img, count)

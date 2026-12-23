@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { Face, TILE_COLORS } from './animals'
+import { makeIce } from './ice'
 import { FRONT, WHITE, box, material, paint } from './parts'
 import type { Tile } from './rules'
 
@@ -60,13 +61,24 @@ function geometryFor({ type, color }: Pick<Tile, 'type' | 'color'>): THREE.Buffe
   return g
 }
 
-/** A tile's mesh, with the animal's face on it if it has one. */
-export function makeTile(tile: Pick<Tile, 'type' | 'color'>): { mesh: THREE.Mesh; face?: Face } {
+/** A tile's mesh, with the animal's face and ice on it if it has them. */
+export function makeTile(tile: Pick<Tile, 'type' | 'color' | 'frozen'>): { mesh: THREE.Mesh; face?: Face; ice?: THREE.Mesh } {
   const mesh = new THREE.Mesh(geometryFor(tile), material)
   if (tile.type !== 'animal') return { mesh }
   const face = new Face(tile.color)
   mesh.add(face.root)
-  return { mesh, face }
+  if (!tile.frozen) return { mesh, face }
+  const ice = makeIce()
+  mesh.add(ice)
+  face.frozen = true
+  return { mesh, face, ice }
+}
+
+/** A block of ice with nobody in it, for the goal. */
+export function makeIceBlock(): THREE.Mesh {
+  const mesh = new THREE.Mesh(box(0x7cc8f5), material)
+  mesh.add(makeIce())
+  return mesh
 }
 
 export const restyle = (mesh: THREE.Mesh, tile: Tile) => void (mesh.geometry = geometryFor(tile))
@@ -80,15 +92,15 @@ export function addLights(scene: THREE.Scene) {
 }
 
 /** Draws tiles to small images, for the goals in the page header. */
-export function renderIcons(tiles: Pick<Tile, 'type' | 'color'>[]): string[] {
+export function renderIcons(meshes: THREE.Mesh[]): string[] {
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true })
   renderer.setSize(96, 96, false)
   const camera = new THREE.OrthographicCamera(-0.52, 0.52, 0.52, -0.52, 0.1, 10)
   camera.position.z = 5
-  const urls = tiles.map((tile) => {
+  const urls = meshes.map((mesh) => {
     const scene = new THREE.Scene()
     addLights(scene)
-    scene.add(makeTile(tile).mesh)
+    scene.add(mesh)
     renderer.render(scene, camera)
     return renderer.domElement.toDataURL()
   })

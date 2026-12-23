@@ -9,8 +9,14 @@ import { LEVELS } from './levels'
 export const RULES_VERSION = 1
 
 export type TileType = 'animal' | 'rocketH' | 'rocketV' | 'bomb' | 'disco' | 'crate'
-export type Tile = { id: number; type: TileType; color: number }
-export type Goal = { target: number | 'crate'; left: number }
+export type Tile = {
+  id: number
+  type: TileType
+  color: number
+  /** An animal in ice: the first blast only thaws it. It falls like any other. */
+  frozen?: true
+}
+export type Goal = { target: number | 'crate' | 'ice'; left: number }
 
 export type State = {
   level: number
@@ -22,6 +28,8 @@ export type State = {
   colors: number
   /** Row by row from the bottom: index = y * width + x. */
   cells: (Tile | null)[]
+  /** Cells that are not part of the board. Left out when there are none. */
+  holes?: number[]
   goals: Goal[]
   movesLeft: number
   status: 'playing' | 'won' | 'lost'
@@ -34,6 +42,7 @@ export type Step =
   | {
       type: 'clear'
       tiles: { id: number; index: number; tick: number }[]
+      thawed: { id: number; index: number; tick: number }[]
       blasts: Blast[]
       created?: { index: number; tile: Tile }
     }
@@ -70,8 +79,14 @@ export function createGame(level: number, seed: number): State {
     movesLeft: def.moves,
     status: 'playing',
   }
+  if (def.holes.length) s.holes = [...def.holes]
   for (const index of def.crates) s.cells[index] = newTile(s, 'crate', 0)
-  for (let i = 0; i < s.cells.length; i++) s.cells[i] ??= newTile(s, 'animal', randomInt(s, s.colors))
+  for (let i = 0; i < s.cells.length; i++) {
+    if (s.cells[i] || s.holes?.includes(i)) continue
+    const tile = newTile(s, 'animal', randomInt(s, s.colors))
+    if (def.frozen.includes(i)) tile.frozen = true
+    s.cells[i] = tile
+  }
   shuffleIfStuck(s)
   return s
 }
@@ -117,6 +132,9 @@ export function boosterFor(groupSize: number): 'rocket' | 'bomb' | 'disco' | nul
   return null
 }
 
+/** The part of a group that a tap clears. The frozen rest only thaws, and doesn't count towards a booster. */
+export const clearedFrom = (s: State, group: number[]) => group.filter((i) => !s.cells[i]!.frozen)
+
 export const canTap = (s: State, i: number) =>
   s.status === 'playing' && (isBooster(s.cells[i] ?? null) || groupAt(s, i).length >= 2)
 
@@ -140,6 +158,16 @@ export function applyMove(s: State, index: number): Step[] | null {
   return steps
 }
 
+/** Breaks the ice around an animal and counts it towards the goals. */
+function thaw(s: State, i: number): Tile {
+  const { id, type, color } = s.cells[i]!
+  const tile: Tile = { id, type, color }
+  s.cells[i] = tile
+  const goal = s.goals.find((g) => g.target === 'ice')
+  if (goal && goal.left > 0) goal.left--
+  return tile
+}
+
 /** Empties a cell and counts it towards the goals. */
 function remove(s: State, i: number): Tile {
   const tile = s.cells[i]!
@@ -156,16 +184,21 @@ function clearGroup(s: State, index: number, steps: Step[]) {
   const crates = new Set<number>()
   for (const i of group) for (const n of neighbors(s, i)) if (s.cells[n]?.type === 'crate') crates.add(n)
 
-  const step: Step = { type: 'clear', tiles: [], blasts: [] }
-  for (const i of group) step.tiles.push({ id: remove(s, i).id, index: i, tick: 0 })
+  const step: Step = { type: 'clear', tiles: [], thawed: [], blasts: [] }
+  const cleared = clearedFrom(s, group)
+  for (const i of group) {
+    if (s.cells[i]!.frozen) step.thawed.push({ id: thaw(s, i).id, index: i, tick: 0 })
+    else step.tiles.push({ id: remove(s, i).id, index: i, tick: 0 })
+  }
   for (const i of crates) step.tiles.push({ id: remove(s, i).id, index: i, tick: 1 })
 
-  const booster = boosterFor(group.length)
+  const booster = boosterFor(cleared.length)
   if (booster) {
     const type = booster === 'rocket' ? randomRocket(s) : booster
     const tile = newTile(s, type, color)
-    s.cells[index] = tile
-    step.created = { index, tile: { ...tile } }
+    const at = cleared[0] // the tapped cell, or the nearest one that wasn't frozen
+    s.cells[at] = tile
+    step.created = { index: at, tile: { ...tile } }
   }
   steps.push(step)
 }
@@ -173,11 +206,20 @@ function clearGroup(s: State, index: number, steps: Step[]) {
 const randomRocket = (s: State) => (randomInt(s, 2) ? 'rocketH' : 'rocketV')
 
 function fireBoosters(s: State, index: number, steps: Step[]) {
-  const step: Extract<Step, { type: 'clear' }> = { type: 'clear', tiles: [], blasts: [] }
+  const step: Extract<Step, { type: 'clear' }> = { type: 'clear', tiles: [], thawed: [], blasts: [] }
   const queue: (Blast & { color: number })[] = []
 
+  const thawed = new Set<number>()
+  /** Ice takes the blast for its animal, and protects it for the rest of the move. */
+  const shielded = (i: number, tick: number) => {
+    if (thawed.has(i)) return true
+    if (!s.cells[i]?.frozen) return false
+    thawed.add(i)
+    step.thawed.push({ id: thaw(s, i).id, index: i, tick })
+    return true
+  }
   const hit = (i: number, tick: number) => {
-    if (!s.cells[i]) return
+    if (!s.cells[i] || shielded(i, tick)) return
     const tile = remove(s, i)
     step.tiles.push({ id: tile.id, index: i, tick })
     if (tile.type !== 'animal' && tile.type !== 'crate') queue.push({ type: tile.type, index: i, tick: tick + 1, color: tile.color })
@@ -215,12 +257,14 @@ function fireBoosters(s: State, index: number, steps: Step[]) {
       for (let i = 0; i < s.cells.length; i++) {
         const x = i % s.width
         const tick = 1 + Math.max(Math.abs(x - X), Math.abs((i - x) / s.width - Y))
-        if (s.cells[i]) step.tiles.push({ id: remove(s, i).id, index: i, tick })
+        if (s.cells[i] && !shielded(i, tick)) step.tiles.push({ id: remove(s, i).id, index: i, tick })
       }
     } else if (discos.length === 1) {
       // Every animal of the disco's colour turns into the other booster, then they all go off.
       const targets: number[] = []
-      s.cells.forEach((t, i) => t?.type === 'animal' && t.color === discos[0].color && targets.push(i))
+      s.cells.forEach((t, i) => {
+        if (t?.type === 'animal' && t.color === discos[0].color && !shielded(i, 1)) targets.push(i)
+      })
       const changed = targets.map((i) => {
         const old = remove(s, i) // counts towards the goal
         const tile: Tile = { ...old, type: bombs.length ? 'bomb' : randomRocket(s) }
@@ -255,37 +299,44 @@ function fireBoosters(s: State, index: number, steps: Step[]) {
   steps.push(step)
 }
 
-/** Drops everything into the gaps and refills from the top. Crates stay put and shelter what is below. */
+/**
+ * Drops everything into the gaps and refills each column from its own top.
+ * Crates stay put and shelter what is below. Tiles pass behind holes.
+ */
 function fall(s: State): Step {
   const step: Extract<Step, { type: 'fall' }> = { type: 'fall', moves: [], spawns: [] }
+  const holes = new Set(s.holes)
   for (let x = 0; x < s.width; x++) {
+    const column: number[] = [] // the cells of this column that exist, from the bottom
+    for (let i = x; i < s.cells.length; i += s.width) if (!holes.has(i)) column.push(i)
+    if (!column.length) continue
+
     let free = 0
-    for (let y = 0; y < s.height; y++) {
-      const tile = s.cells[y * s.width + x]
-      if (!tile) continue
-      if (tile.type === 'crate') free = y
-      else if (free !== y) {
-        s.cells[y * s.width + x] = null
-        s.cells[free * s.width + x] = tile
-        step.moves.push({ id: tile.id, index: free * s.width + x })
+    column.forEach((index, k) => {
+      const tile = s.cells[index]
+      if (!tile) return
+      if (tile.type === 'crate') free = k
+      else if (free !== k) {
+        s.cells[index] = null
+        s.cells[column[free]] = tile
+        step.moves.push({ id: tile.id, index: column[free] })
       }
       free++
-    }
-    for (let y = free; y < s.height; y++) {
+    })
+    const top = (column[column.length - 1] - x) / s.width
+    for (let k = free; k < column.length; k++) {
       const tile = newTile(s, 'animal', randomInt(s, s.colors))
-      const index = y * s.width + x
-      s.cells[index] = tile
-      step.spawns.push({ tile: { ...tile }, index, fromY: s.height + y - free })
+      s.cells[column[k]] = tile
+      step.spawns.push({ tile: { ...tile }, index: column[k], fromY: top + 1 + k - free })
     }
   }
   return step
 }
-
 function shuffleIfStuck(s: State): Step | null {
   const stuck = () => !s.cells.some((_, i) => canTap(s, i))
   if (!stuck()) return null
   const spots: number[] = []
-  s.cells.forEach((t, i) => t?.type === 'animal' && spots.push(i))
+  s.cells.forEach((t, i) => t?.type === 'animal' && !t.frozen && spots.push(i))
   for (let attempt = 0; attempt < 50 && stuck(); attempt++) {
     for (let k = spots.length - 1; k > 0; k--) {
       const j = randomInt(s, k + 1)

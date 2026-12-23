@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { Face } from './animals'
-import { boosterFor, groupAt, type State } from './rules'
+import { boosterFor, clearedFrom, groupAt, type State } from './rules'
 
 // Marks each group big enough to make a booster: every animal in it holds the booster,
 // low and to one side, because eyes and ears are what tell the animals apart.
@@ -35,10 +35,11 @@ export class Hints {
       if (tile?.type !== 'animal' || seen.has(i)) return
       const cells = groupAt(s, i)
       cells.forEach((c) => seen.add(c))
-      const icon = boosterFor(cells.length)
+      const cleared = clearedFrom(s, cells)
+      const icon = boosterFor(cleared.length)
       if (!icon) return
       const beat = groups++ * 0.37 // groups side by side bounce at different moments
-      for (const c of cells) {
+      for (const c of cleared) {
         const { mesh, face } = find(s.cells[c]!.id)
         if (!face) continue
         const prop = new THREE.Mesh(plane, propMaterial(icon))
