@@ -2,15 +2,17 @@
 //                                both with `debug` before them for the debug menu
 // node odin/build.mjs desktop    builds odin/out/animal-blast.exe
 // node odin/build.mjs web        builds odin/out/web, to be put on a web server
+// node odin/build.mjs serve      builds it and serves it, also to phones on the same Wi-Fi. Also: serve PORT
 // node odin/build.mjs test       compares the rules with recorded games, and plays whole games without a window, and the bots
 // node odin/build.mjs record     records those games again, after changing a rule on purpose
 // node odin/build.mjs balance    measures how hard the levels are, see BALANCING.md
-// node odin/build.mjs shader     translates shader.glsl again, with the sokol-shdc that SHDC points to
+// node odin/build.mjs shader     translates shader.glsl again, with sokol-shdc from SHDC or ~/sokol-tools
 // Odin and Emscripten are found through ODIN and EMSDK, or in the home folder; git through GIT or the PATH.
 
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { createServer } from 'node:http'
+import { homedir, networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
@@ -114,6 +116,21 @@ function buildWeb() {
   }
 }
 
+function serve(port = 5173) {
+  buildWeb()
+  const types = { 'index.html': 'text/html; charset=utf-8', 'index.js': 'text/javascript', 'index.wasm': 'application/wasm' }
+  const server = createServer((request, response) => {
+    const file = request.url.split('?')[0].slice(1) || 'index.html'
+    if (!Object.hasOwn(types, file)) return response.writeHead(404).end()
+    response.writeHead(200, { 'content-type': types[file], 'cache-control': 'no-store' }).end(readFileSync(join(out, 'web', file)))
+  })
+  server.on('error', (error) => fail(error.message))
+  server.listen(port, () => {
+    const addresses = Object.values(networkInterfaces()).flat().filter((a) => a.family === 'IPv4' && !a.internal)
+    for (const host of ['localhost', ...addresses.map((a) => a.address)]) console.log(`http://${host}:${port}`)
+  })
+}
+
 /** The recorded games, as a program or, with "record", to record them again. */
 function check(args = []) {
   const exe = join(out, windows ? 'check.exe' : 'check')
@@ -145,16 +162,17 @@ function balance(args) {
 
 function translateShader() {
   const languages = 'hlsl5:glsl300es:glsl430:metal_macos:metal_ios:metal_sim'
-  run(find('sokol-shdc', [process.env.SHDC]), ['-i', 'shader.glsl', '-o', 'shader.odin', '-l', languages, '-f', 'sokol_odin'])
+  run(find('sokol-shdc', [process.env.SHDC, join(homedir(), 'sokol-tools', windows ? 'sokol-shdc.exe' : 'sokol-shdc')]), ['-i', 'shader.glsl', '-o', 'shader.odin', '-l', languages, '-f', 'sokol_odin'])
 }
 
 const [task, ...words] = process.argv.slice(2)
-if (!['run', 'desktop', 'web', 'test', 'record', 'balance', 'shader'].includes(task)) fail('Use: node odin/build.mjs run | desktop | web | test | record | balance | shader')
+if (!['run', 'desktop', 'web', 'serve', 'test', 'record', 'balance', 'shader'].includes(task)) fail('Use: node odin/build.mjs run | desktop | web | serve | test | record | balance | shader')
 mkdirSync(out, { recursive: true })
 if (!['balance', 'record'].includes(task)) fetchSokol()
 if (task === 'balance') balance(words)
 else if (task === 'record') check(['record'])
 else if (task === 'web') buildWeb()
+else if (task === 'serve') serve(words[0])
 else if (task === 'test') await test()
 else if (task === 'shader') translateShader()
 else {

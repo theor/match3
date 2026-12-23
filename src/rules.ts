@@ -1,5 +1,5 @@
 // The game's rules, as plain functions on a plain State.
-// The rules themselves are written in Zig (engine/rules.zig) and run here as WebAssembly. The balancing
+// The rules themselves are written in Zig (engine/rules.zig, now only in the git history) and run here as WebAssembly. The balancing
 // tool runs the same code. After changing anything in engine/, run `npm run engine`.
 // Same level + same seed + same moves = same board, always.
 

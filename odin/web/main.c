@@ -29,11 +29,17 @@ EM_JS(int, js_address, (char *buffer, int size), {
   return stringToUTF8(location.origin + location.pathname, buffer, size);
 })
 
+// Before the first save, the progress of the older TypeScript game counts, if it was played at the same address.
 EM_JS(int, js_load, (char *buffer, int size), {
   try {
-    return stringToUTF8(localStorage.getItem('animal-blast-odin') ?? "", buffer, size);
+    let text = localStorage.getItem('animal-blast-odin');
+    if (text === null) {
+      const old = JSON.parse(localStorage.getItem('animal-blast') ?? '{}');
+      text = (old.stars ?? []).join("") + '\n' + (old.board ?? "");
+    }
+    return stringToUTF8(text, buffer, size);
   } catch {
-    return 0; // storage is blocked
+    return 0; // storage is blocked, or the old progress is broken
   }
 })
 
