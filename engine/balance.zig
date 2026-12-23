@@ -1,5 +1,6 @@
 //! Measures how hard the levels are, by letting the bot play each one thousands of times.
-//! npm run balance -- [level numbers] [--games N]
+//! npm run balance -- [level numbers] [--games N] [--smart]
+//! --smart uses the bot that plans ahead: much closer to a good player, but about 300 times slower.
 
 const std = @import("std");
 const levels = @import("levels.zig");
@@ -11,7 +12,8 @@ const NEVER = MOST_MOVES + 1;
 
 pub fn main(init: std.process.Init) !void {
     const arena = init.arena.allocator();
-    var games: usize = 10_000;
+    var games: usize = 0;
+    var player: bot.Bot = .greedy;
     var chosen: std.ArrayList(usize) = .empty;
     const args = try init.minimal.args.toSlice(arena);
     var a: usize = 1;
@@ -20,6 +22,8 @@ pub fn main(init: std.process.Init) !void {
             a += 1;
             games = std.fmt.parseInt(usize, args[a], 10) catch 0;
             if (games == 0) return usage(args[a]);
+        } else if (std.mem.eql(u8, args[a], "--smart")) {
+            player = .planner;
         } else {
             const number = std.fmt.parseInt(usize, args[a], 10) catch 0;
             if (number < 1 or number > levels.all.len) return usage(args[a]);
@@ -27,6 +31,8 @@ pub fn main(init: std.process.Init) !void {
         }
     }
     if (chosen.items.len == 0) for (1..levels.all.len + 1) |number| try chosen.append(arena, number);
+
+    if (games == 0) games = if (player == .greedy) 10_000 else 500;
 
     var buffer: [4096]u8 = undefined;
     var file: std.Io.File.Writer = .initStreaming(.stdout(), init.io, &buffer);
@@ -38,16 +44,16 @@ pub fn main(init: std.process.Init) !void {
     const needed = try arena.alloc(u16, games);
     const start = std.Io.Timestamp.now(init.io, .awake);
 
-    try out.print("{d} games per level. Moves needed for the bot to win a share of its games:\n\n", .{games});
-    try out.print("    level            limit   wins    35%  50%  60%  90%   never\n", .{});
+    try out.print("{d} games per level. Moves needed for the {s} bot to win a share of its games:\n\n", .{ games, @tagName(player) });
+    try out.print("    level            limit   wins    50%  60%  70%  75%  80%  85%  90%   never\n", .{});
     for (chosen.items) |number| {
         const level = &levels.all[number - 1];
-        for (threads, 0..) |*thread, first| thread.* = try .spawn(.{}, work, .{ level, needed, first, workers });
+        for (threads, 0..) |*thread, first| thread.* = try .spawn(.{}, work, .{ player, level, needed, first, workers });
         for (threads) |thread| thread.join();
 
         std.mem.sort(u16, needed, {}, std.sort.asc(u16));
         try out.print("{d:>3} {s:<16} {d:>5} {d:>5.1}%  ", .{ number, level.name, level.moves, share(needed, level.moves) });
-        for ([_]usize{ 35, 50, 60, 90 }) |percent| {
+        for ([_]usize{ 50, 60, 70, 75, 80, 85, 90 }) |percent| {
             const moves = needed[@min(games - 1, games * percent / 100)];
             if (moves == NEVER) try out.print("    -", .{}) else try out.print(" {d:>4}", .{moves});
         }
@@ -61,16 +67,16 @@ pub fn main(init: std.process.Init) !void {
 }
 
 fn usage(bad: []const u8) error{BadArgument} {
-    std.debug.print("Can't use \"{s}\". Give level numbers from 1 to {d}, and --games N if you like.\n", .{ bad, levels.all.len });
+    std.debug.print("Can't use \"{s}\". Give level numbers from 1 to {d}, and --games N or --smart if you like.\n", .{ bad, levels.all.len });
     return error.BadArgument;
 }
 
 /// Plays every game whose number is `first` plus a multiple of `stride`: the result never depends on the threads.
-fn work(level: *const levels.Level, needed: []u16, first: usize, stride: usize) void {
+fn work(player: bot.Bot, level: *const levels.Level, needed: []u16, first: usize, stride: usize) void {
     var game = first;
     while (game < needed.len) : (game += stride) {
         const seed: u32 = @truncate((game + 1) * 99991);
-        needed[game] = bot.movesToWin(level, seed, MOST_MOVES) orelse NEVER;
+        needed[game] = bot.movesToWin(player, level, seed, MOST_MOVES) orelse NEVER;
     }
 }
 
