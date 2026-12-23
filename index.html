@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#8fd3f4" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <link rel="icon" href="data:," />
+    <title>Animal Blast</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main id="app">
+      <canvas id="game"></canvas>
+      <header id="hud">
+        <div id="moves-box"><b id="moves"></b><span>moves</span></div>
+        <div id="goal-box"><span id="level"></span><div id="goals"></div></div>
+        <button id="restart" aria-label="Restart level">↻</button>
+      </header>
+      <section id="overlay" hidden>
+        <h1 id="overlay-title"></h1>
+        <p id="overlay-text"></p>
+        <button id="overlay-main"></button>
+        <button id="overlay-watch" class="quiet">Watch replay</button>
+        <button id="overlay-copy" class="quiet"></button>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

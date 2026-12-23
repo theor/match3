@@ -1,0 +1,142 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #6fb9dd;
+  color: #3b2a63;
+  font-family: ui-rounded, 'SF Pro Rounded', 'Nunito', system-ui, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Portrait on every screen: full width on a phone, a centred column on a desktop. */
+#app {
+  position: relative;
+  width: min(100vw, 62dvh);
+  height: 100dvh;
+  margin: 0 auto;
+  padding-bottom: env(safe-area-inset-bottom);
+  overflow: hidden;
+  background: linear-gradient(#8fd3f4, #c9efd0);
+}
+
+#game {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+#hud {
+  position: absolute;
+  inset: 0 0 auto;
+  display: grid;
+  grid-template-columns: 64px 1fr 64px;
+  align-items: center;
+  justify-items: center;
+  gap: 8px;
+  padding: calc(env(safe-area-inset-top) + 12px) 12px 12px;
+}
+
+#moves-box {
+  display: grid;
+  justify-items: center;
+  width: 64px;
+  padding: 6px 0 8px;
+  border-radius: 18px;
+  background: #fff;
+  font-size: 13px;
+}
+
+#moves {
+  font-size: 28px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+#goal-box {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+#goals {
+  display: flex;
+  gap: 16px;
+}
+
+#goals div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+#goals img {
+  width: 40px;
+  height: 40px;
+}
+
+button {
+  border: 0;
+  color: #fff;
+  background: #7a45d6;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#restart {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  font-size: 24px;
+}
+
+#overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+  background: #fff9eeeb;
+}
+
+#overlay[hidden] {
+  display: none;
+}
+
+#overlay p {
+  margin-bottom: 8px;
+}
+
+#overlay button {
+  min-width: 220px;
+  max-width: 100%;
+  min-height: 52px;
+  padding: 8px 24px;
+  border-radius: 26px;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+
+#overlay .quiet {
+  min-height: 44px;
+  color: #5a2fb0;
+  background: #e9defc;
+  font-size: 16px;
+}
