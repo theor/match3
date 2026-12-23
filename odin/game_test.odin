@@ -300,3 +300,53 @@ nothing_clears_a_chick :: proc(t: ^testing.T) {
 		testing.expectf(t, s.cells[CHICK].id == id, "%v and %v cleared the chick", a, b)
 	}
 }
+
+// Animals that no shuffle can bring together: a rocket is the way out.
+@(test)
+a_hopeless_board_gets_a_rocket :: proc(t: ^testing.T) {
+	defer rules.load_levels()
+	// From the start, also when everything is in ice. The ice still counts as broken.
+	for text in ([2]string{"level Test: 2 animals, 9 moves\n.#.\n", "level Test: 2 animals, 9 moves\n*#*\n"}) {
+		rules.load_levels(text)
+		s := rules.create(&rules.levels[0], 1)
+		rockets, frozen: u32
+		for i in 0 ..< 3 {
+			if rules.is_booster(s.cells[i]) && rules.can_tap(&s, i) do rockets += 1
+			if s.cells[i].frozen do frozen += 1
+		}
+		testing.expect_value(t, rockets, 1)
+		for g in s.goals do if g.target == rules.ICE_GOAL do testing.expect_value(t, g.left, frozen)
+	}
+
+	// After a move, and the board shows it.
+	rules.load_levels("level Test: 5 animals, 9 moves, cat 50\n.._.\n")
+	given := 0
+	for seed in 0 ..< u32(40) {
+		s := rules.create(&rules.levels[0], seed)
+		for i in ([3]int{0, 1, 3}) do s.cells[i].kind = .Animal
+		s.cells[0].color, s.cells[1].color = 0, 0
+		board_reset(s)
+		log: rules.Log
+		rules.play(&s, 0, &log)
+		for e in log do if e.kind == .Rocket_Given do given += 1
+		testing.expect(t, board_tap(0))
+		settle_board(t)
+		testing.expect(t, state.cells == s.cells)
+		can := false
+		for i in 0 ..< rules.count(&s) do can ||= rules.can_tap(&s, i)
+		testing.expect(t, can, "a stuck board")
+	}
+	testing.expect(t, given > 0)
+}
+
+@(test)
+a_replay_ends_soon_after_its_last_move :: proc(t: ^testing.T) {
+	rules.load_levels(FIXED_LEVELS)
+	debug_open = false
+	r, ok := rules.decode("1-1-f-0a03")
+	testing.expect(t, ok && watch(r))
+	run_until(t, proc() -> bool {return len(current.moves) == 2 && !board_busy()})
+	frames := 0
+	for ; screen == .Playing && frames < 600; frames += 1 do advance(1.0 / 60)
+	testing.expectf(t, frames < 60, "it took %d frames", frames)
+}

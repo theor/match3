@@ -60,6 +60,7 @@ Event_Kind :: enum u32 {
 	Shuffle_Begin,
 	Shuffled, // id, index
 	Rescued, // id, index. Another Fall_Begin follows.
+	Rocket_Given, // index, tile
 }
 Event :: struct {
 	kind:    Event_Kind,
@@ -404,6 +405,25 @@ shuffle_if_stuck :: proc(s: ^State, log: ^Log) {
 	}
 	emit(log, .Shuffle_Begin)
 	for i in spots do emit(log, .Shuffled, s.cells[i].id, i)
+	if is_stuck(s) do give_rocket(s, log)
+}
+
+// The last resort, when no order of the animals gives a move: one of them becomes a rocket.
+@(private)
+give_rocket :: proc(s: ^State, log: ^Log) {
+	free, any: [dynamic; MAX_CELLS]int
+	for i in 0 ..< count(s) do if s.cells[i].kind == .Animal {
+		append(&any, i)
+		if !s.cells[i].frozen do append(&free, i)
+	}
+	if len(free) == 0 do free = any
+	if len(free) == 0 do return // only crates and chicks
+	i := free[random_int(s, u32(len(free)))]
+	tile := &s.cells[i]
+	if tile.frozen do count_goal(s, ICE_GOAL)
+	tile.frozen = false
+	tile.kind = random_rocket(s)
+	emit(log, .Rocket_Given, u32(i), int(transmute(u32)tile^))
 }
 
 // ---------- Setting off boosters, and everything they set off in turn ----------

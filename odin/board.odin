@@ -139,6 +139,8 @@ events: rules.Log
 @(private = "file")
 step: Step = .Done
 @(private = "file")
+shuffled_ago: f32 = 99 // seconds since the last shuffle began
+@(private = "file")
 falls: int // how many times the tiles have fallen already in this move
 @(private = "file")
 hints_age: f32
@@ -169,6 +171,7 @@ board_reset :: proc(new_state: rules.State) {
 	clear(&sparks)
 	step = .Done
 	jolt, hold = 0, 0
+	shuffled_ago = 99
 	merging, struck = false, false
 	party_age, party_rockets, party_shown = 0, 0, 0
 	for i in 0 ..< rules.count(&state) do if state.cells[i].kind != .None do add_view(state.cells[i], spot(i))
@@ -232,6 +235,12 @@ board_moves_left :: proc() -> int {
 	return left - left * party_shown / party_rockets if party_rockets > 0 else left
 }
 
+// How clearly to show that the board is being shuffled, from 0 to 1.
+board_shuffling :: proc() -> f32 {
+	SHOWN :: 1.8
+	return clamp(min(shuffled_ago / 0.15, (SHOWN - shuffled_ago) / 0.3), 0, 1)
+}
+
 // For the header: a chick only counts once it has been seen to land.
 board_chicks_left :: proc() -> (left: int) {
 	for v in views do if v.tile.kind == .Chick do left += 1
@@ -258,6 +267,7 @@ board_update :: proc(now: f64, real_dt: f32) {
 		return
 	}
 	hints_age += dt
+	shuffled_ago += dt
 	jolt *= math.exp(-7 * dt)
 	if party_age > 0 do party_age += dt
 
@@ -383,9 +393,16 @@ begin_step :: proc() {
 		tile := transmute(rules.Tile)e.a
 		add_view(tile, {spot(int(e.b)).x, f32(e.c)})
 		drop(tile.id, int(e.b))
+	case .Shuffle_Begin:
+		if step == .Shuffle do shuffled_ago = 0
 	case .Shuffled:
+		// After a moment to read why.
 		if step != .Shuffle do continue
-		if v := find(e.a); v != nil do start(0.45, Slide{v.at, spot(int(e.b))}, e.a)
+		if v := find(e.a); v != nil do start(0.45, Slide{v.at, spot(int(e.b))}, e.a, wait = 12)
+	case .Rocket_Given:
+		if step != .Shuffle do continue
+		tile := transmute(rules.Tile)e.b
+		start(0.3, Become{tile}, tile.id, wait = 24)
 	}
 }
 
@@ -439,6 +456,7 @@ on_start :: proc(tw: ^Tween) {
 	case Become:
 		if v := find(tw.id); v != nil {
 			v.tile = w.tile
+			v.ice = 0
 			if party_age > 0 {
 				party_shown += 1
 				spray(&sparks, v.at.x, v.at.y, GOLD, 10, speed = 5, size = 0.36, life = 0.5, gravity = 0)

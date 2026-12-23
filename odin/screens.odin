@@ -216,6 +216,18 @@ put_board :: proc() {
 		text(.Free, at_point(x + width / 2, 57, 5.1), goal_count(g), size, INK if g.left > 0 else 0x1f8f42)
 		x += width + gap
 	}
+	put_shuffling()
+}
+
+@(private = "file")
+put_shuffling :: proc() {
+	shown := board_shuffling()
+	if shown == 0 do return
+	message :: "no moves, shuffling!"
+	y := 118 - 12 * (1 - shown) // between the header and the board, or over its top row
+	size := 14 * shown
+	rounded(.Free, at_point(0, y, 6), (text_width(message, 14) + 40) * shown, 40 * shown, 20 * shown, PURPLE)
+	text(.Free, at_point(0, y, 6.1), message, size, WHITE)
 }
 
 @(private = "file")

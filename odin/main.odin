@@ -223,9 +223,9 @@ advance :: proc(dt: f32) {
 	if watching {
 		watch_wait += dt * speed
 		if watch_wait < 0.35 do return
-		watch_wait = 0
 		next := len(current.moves)
 		if next < len(watched.moves) {
+			watch_wait = 0
 			tap(int(watched.moves[next]))
 			return
 		}
