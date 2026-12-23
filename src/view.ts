@@ -1,9 +1,10 @@
 import * as THREE from 'three'
-import type { Face } from './animals'
 import { Hints } from './hints'
+import { TILE_COLORS, type Face } from './animals'
 import { ICE_COLOR } from './ice'
 import { addLights, colorOf, makeTile, restyle } from './meshes'
 import { boardMaterial } from './parts'
+import { Particles } from './particles'
 import { type Blast, type State, type Step, type Tile } from './rules'
 
 // Draws a State and animates Steps. It never decides anything about the game,
@@ -11,6 +12,8 @@ import { type Blast, type State, type Step, type Tile } from './rules'
 
 const TICK = 0.04
 const MARGIN = 0.3
+const GOLD = [0xfff3b0, 0xffd23f, 0xffffff]
+const FIRE = [0xfff3b0, 0xffb02e, 0xff6a2b]
 
 type Tween = { t: number; duration: number; update: (k: number) => void; done: () => void }
 type View = { mesh: THREE.Mesh; tile: Tile; face?: Face; ice?: THREE.Mesh }
@@ -31,6 +34,7 @@ export class BoardView {
   private doomed = new Set<Face>()
   private tweens: Tween[] = []
   private hints = new Hints()
+  private particles = new Particles()
   private backing = new THREE.ShapeGeometry(roundedRect(1.3, 1.3, 0.3))
   private chip = new THREE.SphereGeometry(0.09, 8, 6)
   private last = performance.now()
@@ -57,6 +61,8 @@ export class BoardView {
     this.tiles.clear()
     this.doomed.clear()
     this.group.clear()
+    this.particles.clear()
+    this.particles.addTo(this.group)
     this.width = s.width
     this.height = s.height
 
@@ -89,7 +95,7 @@ export class BoardView {
     if (mesh) void this.tween(0.25, (k) => (mesh.rotation.z = Math.sin(k * Math.PI * 4) * 0.12 * (1 - k)))
   }
 
-  wait = (seconds: number) => this.tween(seconds, () => {})
+  wait = (seconds: number, delay = 0) => this.tween(seconds, () => {}, delay)
 
   async play(steps: Step[], s: State) {
     this.hints.clear()
@@ -122,6 +128,7 @@ export class BoardView {
             face?.pose({ open: 0.1 })
           }).then(() => {
             this.group.remove(mesh)
+            this.particles.bits.spray(x, y, { colors: [colorOf(tile)], count: 6, speed: 3, size: 0.2 })
           }),
         )
       } else {
@@ -134,7 +141,7 @@ export class BoardView {
           }, tick * TICK).then(() => {
             if (face) this.leap(face, awayFrom(mesh.position, blasts.map((b) => this.spot(b.index))))
             this.group.remove(mesh)
-            this.burst(mesh.position, colorOf(tile))
+            this.pop(mesh.position, tile)
           }),
         )
         if (face && tick > 0) {
@@ -148,6 +155,7 @@ export class BoardView {
     if (created) {
       const { x, y } = this.spot(created.index)
       const { mesh } = this.add(created.tile, x, y)
+      this.particles.sparks.spray(x, y, { colors: GOLD, count: 22, speed: 6, size: 0.36, life: 0.7, gravity: 0 })
       await this.tween(0.2, (k) => mesh.scale.setScalar(Math.max(0.01, easeOutBack(k))))
     }
   }
@@ -158,7 +166,7 @@ export class BoardView {
     return this.tween(0.14, (k) => ice?.scale.setScalar(1 + k * 0.18), delay).then(() => {
       if (ice) mesh.remove(ice)
       view.ice = undefined
-      this.burst(mesh.position, ICE_COLOR, 9)
+      this.shatter(mesh.position)
       if (!face) return
       face.frozen = false
       void this.tween(0.5, (k) => {
@@ -230,11 +238,15 @@ export class BoardView {
         this.group.add(m)
         return { m, dir }
       })
+      let trail = 0 // three puffs per cell, whatever the frame rate
       return this.tween(reach * TICK, (k) => {
+        const puffs = Math.floor(k * reach * 3) - trail
+        trail += puffs
         for (const { m, dir } of streaks) {
           m.visible = true
           if (across) m.position.x = x + dir * k * reach
           else m.position.y = y + dir * k * reach
+          if (puffs) this.particles.sparks.spray(m.position.x, m.position.y, { colors: FIRE, count: puffs * 2, speed: 2.5, size: 0.42, life: 0.55, gravity: 2 })
         }
         glow.opacity = 0.9 * (1 - k * k)
       }, tick * TICK).then(() => {
@@ -247,6 +259,13 @@ export class BoardView {
     ring.visible = false
     this.group.add(ring)
     const size = type === 'disco' ? 6 : 2.2
+    void this.wait(0, tick * TICK).then(() => {
+      if (type === 'disco') this.particles.sparks.spray(x, y, { colors: TILE_COLORS, count: 80, speed: 15, size: 0.55, life: 1, gravity: 2 })
+      else {
+        this.particles.bits.spray(x, y, { colors: FIRE, count: 34, speed: 11, size: 0.26, life: 0.6, gravity: 5 })
+        this.particles.sparks.spray(x, y, { colors: GOLD, count: 18, speed: 13, size: 0.5, life: 0.5, gravity: 0 })
+      }
+    })
     return this.tween(type === 'disco' ? 0.4 : 0.25, (k) => {
       ring.visible = true
       ring.scale.setScalar(0.2 + k * size)
@@ -278,24 +297,19 @@ export class BoardView {
     }).then(() => this.group.remove(root))
   }
 
-  private burst(at: THREE.Vector3, color: number, count = 5) {
-    const mat = new THREE.MeshBasicMaterial({ color })
-    const chips = Array.from({ length: count }, (_, i) => {
-      const mesh = new THREE.Mesh(this.chip, mat)
-      mesh.position.set(at.x, at.y, 1.5)
-      this.group.add(mesh)
-      const angle = ((i + Math.random()) / count) * Math.PI * 2
-      return { mesh, dx: Math.cos(angle), dy: Math.sin(angle) }
-    })
-    void this.tween(0.4, (k) => {
-      for (const { mesh, dx, dy } of chips) {
-        mesh.position.set(at.x + dx * k * 1.1, at.y + dy * k * 1.1 - k * k * 0.9, 1.5)
-        mesh.scale.setScalar(Math.max(0.01, 1 - k))
-      }
-    }).then(() => {
-      chips.forEach(({ mesh }) => this.group.remove(mesh))
-      mat.dispose()
-    })
+  /** What a tile leaves behind: chips of its own colour, or splinters of a crate. */
+  private pop({ x, y }: { x: number; y: number }, tile: Tile) {
+    const { bits, sparks } = this.particles
+    if (tile.type === 'crate') bits.spray(x, y, { colors: [0xb07a45, 0xd09a5e, 0x8a5a30], count: 20, speed: 6, size: 0.17, long: 2.8, life: 0.75, gravity: 13, spread: 0.4 })
+    else {
+      bits.spray(x, y, { colors: [colorOf(tile)], count: 16, speed: 6, size: 0.26, life: 0.75 })
+      sparks.spray(x, y, { colors: GOLD, count: 5, speed: 5, size: 0.38, life: 0.55, gravity: 0 })
+    }
+  }
+
+  private shatter({ x, y }: { x: number; y: number }) {
+    this.particles.bits.spray(x, y, { colors: [ICE_COLOR, 0x7cc8f5, 0xffffff], count: 24, speed: 6, size: 0.2, long: 1.8, life: 0.75, gravity: 12, spread: 0.45 })
+    this.particles.sparks.spray(x, y, { colors: [0xffffff, ICE_COLOR], count: 8, speed: 4, size: 0.42, life: 0.6, gravity: 0, spread: 0.4 })
   }
 
   // ---------- Plumbing ----------
@@ -347,6 +361,7 @@ export class BoardView {
       return false
     })
     this.tweens = [...alive, ...this.tweens]
+    this.particles.update(dt * this.speed)
     this.hints.animate(now)
     this.renderer.render(this.scene, this.camera)
     requestAnimationFrame(this.frame)
