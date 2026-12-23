@@ -136,6 +136,21 @@ step: Step = .Done
 @(private = "file")
 hints_age: f32
 
+// How hard the last blasts shake the board, in cells, and how long everything still stands still before a big one.
+@(private = "file")
+jolt, hold: f32
+@(private = "file")
+MOST_JOLT :: 0.22
+@(private = "file")
+merging, struck: bool // whether this move merges boosters, and whether their first blast has begun
+
+// After a win, the moves left over become rockets. That happens on a copy of the board, so the real one stays as it was won.
+@(private = "file")
+party: rules.State
+@(private = "file")
+party_rockets, party_shown: int
+party_age: f32 // in seconds. 0 if there is no party.
+
 // Shows a new game at once, dropping any animation still running.
 board_reset :: proc(new_state: rules.State) {
 	state = new_state
@@ -146,6 +161,9 @@ board_reset :: proc(new_state: rules.State) {
 	clear(&bits)
 	clear(&sparks)
 	step = .Done
+	jolt, hold = 0, 0
+	merging, struck = false, false
+	party_age, party_rockets, party_shown = 0, 0, 0
 	for i in 0 ..< rules.count(&state) do if state.cells[i].kind != .None do add_view(state.cells[i], spot(i))
 	show_hints()
 }
@@ -157,6 +175,12 @@ board_busy :: proc() -> bool {
 // Plays a tap, or shakes the tile if it does nothing. Returns whether it was a move.
 board_tap :: proc(index: int) -> bool {
 	clear(&events)
+	merging = false
+	if rules.can_tap(&state, index) && rules.is_booster(state.cells[index]) {
+		group := rules.group_at(&state, index)
+		merging = len(group.cells) > 1
+	}
+	struck = false
 	if rules.play(&state, index, &events) {
 		for &v in views do v.hint = .None
 		step = .Transform
@@ -167,10 +191,62 @@ board_tap :: proc(index: int) -> bool {
 	return false
 }
 
+// Turns the moves left over into rockets and sets them off. Returns false if there is nothing to show, or no more.
+board_celebrate :: proc() -> bool {
+	if calm || party_age > 0 || state.status != .Won || state.moves_left == 0 do return false
+	party = state
+	animals: [dynamic; rules.MAX_CELLS]u8
+	for i in 0 ..< rules.count(&party) do if party.cells[i].kind == .Animal && !party.cells[i].frozen do append(&animals, u8(i))
+	MOST_ROCKETS :: 10
+	rockets: [dynamic; MOST_ROCKETS]u8
+	clear(&events)
+	for len(animals) > 0 && len(rockets) < min(MOST_ROCKETS, int(state.moves_left)) {
+		k := below(len(animals))
+		cell := animals[k]
+		unordered_remove(&animals, k)
+		append(&rockets, cell)
+		tile := &party.cells[cell]
+		tile.kind = .Rocket_H if below(2) == 0 else .Rocket_V
+		append(&events, rules.Event{.Transformed, u32(cell), transmute(u32)tile^, 0})
+	}
+	if len(rockets) == 0 do return false
+	party_rockets = len(rockets)
+	party_age = 0.001
+	merging = false
+	rules.celebrate(&party, rockets[:], &events)
+	step = .Transform
+	begin_step()
+	return true
+}
+
+// For the header: the moves count down as they turn into rockets.
+board_moves_left :: proc() -> int {
+	left := int(state.moves_left)
+	return left - left * party_shown / party_rockets if party_rockets > 0 else left
+}
+
+// The tile that is seen at a place, wherever it is falling to. 0 if there is none.
+board_tile_at :: proc(x, y: f32) -> u32 {
+	for v in views do if abs(v.at.x - x) <= 0.5 && abs(v.at.y - y) <= 0.5 do return v.tile.id
+	return 0
+}
+
+// Where that tile is by the rules. Not ok if it is gone.
+board_cell_of :: proc(id: u32) -> (cell: int, ok: bool) {
+	if id != 0 do for i in 0 ..< rules.count(&state) do if state.cells[i].kind != .None && state.cells[i].id == id do return i, true
+	return
+}
+
 board_update :: proc(now: f64, real_dt: f32) {
 	dt := real_dt * speed
 	for &v in views do if v.tile.kind == .Animal do idle(&v.face, now)
+	if hold > 0 {
+		hold -= dt
+		return
+	}
 	hints_age += dt
+	jolt *= math.exp(-7 * dt)
+	if party_age > 0 do party_age += dt
 
 	// Tweens start others while they run, so the list is rebuilt.
 	was_busy := board_busy()
@@ -248,7 +324,7 @@ begin_step :: proc() {
 	case .Transformed:
 		if step != .Transform do continue
 		tile := transmute(rules.Tile)e.b
-		start(0.2, Become{tile}, tile.id, wait = order)
+		start(0.2, Become{tile}, tile.id, wait = order * 2 if party_age > 0 else order)
 		order += 1
 	case .Cleared:
 		if step == .Clear do clear_tile(e)
@@ -333,8 +409,17 @@ drop :: proc(id: u32, index: int) {
 on_start :: proc(tw: ^Tween) {
 	#partial switch w in tw.what {
 	case Become:
-		if v := find(tw.id); v != nil do v.tile = w.tile
+		if v := find(tw.id); v != nil {
+			v.tile = w.tile
+			if party_age > 0 {
+				party_shown += 1
+				spray(&sparks, v.at.x, v.at.y, GOLD, 10, speed = 5, size = 0.36, life = 0.5, gravity = 0)
+			}
+		}
+	case Streak:
+		strike(0.03 if party_age > 0 else 0.06, 12)
 	case Burst:
+		strike(0.12, 30)
 		if w.kind == .Disco {
 			spray(&sparks, w.at.x, w.at.y, TILE_COLORS[:], 80, speed = 15, size = 0.55, life = 1, gravity = 2)
 		} else {
@@ -342,6 +427,17 @@ on_start :: proc(tw: ^Tween) {
 			spray(&sparks, w.at.x, w.at.y, GOLD, 18, speed = 13, size = 0.5, life = 0.5, gravity = 0)
 		}
 	}
+}
+
+// A blast is felt: the board shakes, and so does a phone. Merging boosters hit twice as hard, after a moment of standing still.
+@(private = "file")
+strike :: proc(strength: f32, milliseconds: int) {
+	if calm do return
+	jolt = min(MOST_JOLT, jolt + strength * (2 if merging else 1))
+	first := merging && !struck
+	struck = true
+	if first do hold = 0.08
+	platform_buzz(60 if first else milliseconds)
 }
 
 @(private = "file")
@@ -438,8 +534,9 @@ on_finish :: proc(tw: ^Tween) {
 
 // ---------- Drawing ----------
 
-// `board` is the middle of the bottom left cell.
-board_put :: proc(board: Place, now: f64) {
+// `at_rest` is the middle of the bottom left cell.
+board_put :: proc(at_rest: Place, now: f64) {
+	board := moved(at_rest, jolt * f32(math.sin(now * 71)), jolt * f32(math.sin(now * 89 + 1)))
 	for i in 0 ..< rules.count(&state) do if i not_in state.holes {
 		put(.Board, shape.backing, moved(board, spot(i).x, spot(i).y, -1))
 	}
@@ -567,7 +664,6 @@ remove_view :: proc(id: u32) {
 	}
 }
 
-@(private = "file")
 ease_out_back :: proc(k: f32) -> f32 {
 	j := k - 1
 	return 1 + 2.7 * j * j * j + 1.7 * j * j
@@ -575,9 +671,10 @@ ease_out_back :: proc(k: f32) -> f32 {
 
 // For tests: whether every tile of the rules is shown once, at rest in its own cell.
 board_settled :: proc() -> bool {
+	expected := &party if party_age > 0 else &state
 	tiles := 0
-	for i in 0 ..< rules.count(&state) {
-		tile := state.cells[i]
+	for i in 0 ..< rules.count(expected) {
+		tile := expected.cells[i]
 		if tile.kind == .None do continue
 		tiles += 1
 		v := find(tile.id)

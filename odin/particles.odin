@@ -17,6 +17,7 @@ Particles :: [dynamic; 1500]Particle
 
 bits: Particles // chips that tumble and fall, in flat bright colours
 sparks: Particles // four-pointed stars
+confetti: Particles // over the end screen, measured from the middle of the window
 
 // Speed is the fastest, in cells per second. `long` stretches each bit: 1 is square, 3 a splinter.
 // They start anywhere up to `spread` from the centre.
@@ -77,16 +78,25 @@ update_particles :: proc(list: ^Particles, dt: f32) {
 	}
 }
 
+@(private = "file")
+size_of_particle :: proc(p: Particle) -> f32 {
+	k := p.age / p.life
+	return p.size * min(1, k * 12 + 0.4) * (1 - k * k * k)
+}
+
+@(private = "file")
+put_bit :: proc(layer: Layer, p: Particle, at: Place) {
+	size := size_of_particle(p)
+	tumbled := turned(turned(at, p.turn * 0.8, 1, 2), p.turn * 0.6, 2, 0)
+	put(layer, shape.bit, scaled(turned(tumbled, p.turn), size * p.long, size, size), p.color)
+}
+
+put_confetti :: proc() {
+	for p in confetti do put_bit(.Front, p, moved(HERE, p.x, p.y, 11))
+}
+
 put_particles :: proc(board: Place) {
-	size_of_particle :: proc(p: Particle) -> f32 {
-		k := p.age / p.life
-		return p.size * min(1, k * 12 + 0.4) * (1 - k * k * k)
-	}
-	for p in bits {
-		size := size_of_particle(p)
-		at := turned(turned(moved(board, p.x, p.y, 1.5), p.turn * 0.8, 1, 2), p.turn * 0.6, 2, 0)
-		put(.Free, shape.bit, scaled(turned(at, p.turn), size * p.long, size, size), p.color)
-	}
+	for p in bits do put_bit(.Free, p, moved(board, p.x, p.y, 1.5))
 	for p in sparks {
 		size := size_of_particle(p)
 		put(.Glow, shape.sparkle, scaled(turned(moved(board, p.x, p.y, 2.5), p.turn), size * p.long, size, size), p.color)

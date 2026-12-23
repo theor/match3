@@ -40,9 +40,14 @@ measure :: proc() {
 	window.bottom = -(rows - 1) / 2 - top / window.cell / 2
 }
 
+// Where a press is on the board, in cells from the middle of the bottom left one.
+board_point :: proc(px, py: f32) -> (x, y: f32) {
+	return px / window.cell - window.across / 2 - window.left, window.up / 2 - py / window.cell - window.bottom
+}
+
 cell_at :: proc(px, py: f32) -> (cell: int, ok: bool) {
-	x := int(math.round(px / window.cell - window.across / 2 - window.left))
-	y := int(math.round(window.up / 2 - py / window.cell - window.bottom))
+	fx, fy := board_point(px, py)
+	x, y := int(math.round(fx)), int(math.round(fy))
 	return y * state.width + x, x >= 0 && y >= 0 && x < state.width && y < state.height
 }
 
@@ -154,6 +159,9 @@ release :: proc(px, py: f32) {
 put_screen :: proc(dt: f32) {
 	clear(&buttons)
 	defer put_debug_opener()
+	before := end_age
+	end_age = end_age + dt if screen == .Ended else 0
+	if screen != .Ended do clear(&confetti)
 	put(.Sky, shape.sky, scaled(moved(HERE, 0, 0, -5), window.across, window.up, 1))
 	if debug_open {
 		if screen == .Map do put_map(dt)
@@ -173,7 +181,9 @@ put_screen :: proc(dt: f32) {
 		put_pause()
 	case .Ended:
 		put_board()
-		put_end()
+		put_end(before)
+		update_particles(&confetti, dt)
+		put_confetti()
 	}
 }
 
@@ -182,7 +192,7 @@ put_board :: proc() {
 	board_put(moved(HERE, window.left, window.bottom), now)
 
 	rounded(.Free, at_point(-156, 48, 5), 64, 60, 18, WHITE)
-	text(.Free, at_point(-156, 40, 5.1), join("", int(state.moves_left)), 21, INK)
+	text(.Free, at_point(-156, 40, 5.1), join("", board_moves_left()), 21, INK)
 	text(.Free, at_point(-156, 64, 5.1), "moves", 9, INK)
 
 	disc_button(166, 48, 24, PURPLE)
@@ -251,6 +261,15 @@ put_stars :: proc(layer: Layer, x, y, z: f32, count: int, size: f32) {
 
 // ---------- Menus ----------
 
+// Seconds since the end screen came up.
+@(private = "file")
+end_age: f32
+// When each star lands on it.
+@(private = "file")
+star_time :: proc(i: int) -> f32 {
+	return 0.45 + 0.32 * f32(i)
+}
+
 @(private = "file")
 Choice :: struct {
 	text:   string,
@@ -259,14 +278,21 @@ Choice :: struct {
 
 // The first choice is the main one.
 @(private = "file")
-put_menu :: proc(title, line: string, stars: int, choices: []Choice) {
-	put(.Veil, shape.square, scaled(moved(HERE, 0, 0, 9), window.across, window.up, 1), linear(0xfff9ee, 0.92))
+put_menu :: proc(title, line: string, stars: int, choices: []Choice, shown: f32 = 1) {
+	put(.Veil, shape.square, scaled(moved(HERE, 0, 0, 9), window.across, window.up, 1), linear(0xfff9ee, 0.92 * shown))
 	height := 24 + 12 + 11 + 20 + f32(len(choices)) * 56 + (68 if stars > 0 else 0)
-	y := (window.h - height) / 2
+	y := (window.h - height) / 2 + 40 * (1 - shown) * (1 - shown)
 	text(.Front, at_point(0, y + 12, 10), title, 24, INK)
 	y += 24 + 12
 	if stars > 0 {
-		put_stars(.Front, 0, y + 28, 10, stars, 56)
+		for i in 0 ..< 3 {
+			at := at_point(f32(i - 1) * 59, y + 30, 10)
+			put(.Front, shape.star, scaled(at, 28, 28, 1), linear(GREY_STAR))
+			k := 1 if calm else clamp((end_age - star_time(i)) / 0.3, 0, 1)
+			if i >= stars || k <= 0 do continue
+			size := 28 * max(0.01, ease_out_back(k))
+			put(.Front, shape.star, scaled(turned(moved(at, 0, 0, 0.05), (1 - k) * 1.2), size, size, 1), linear(GOLD_STAR))
+		}
 		y += 68
 	}
 	text(.Front, at_point(0, y + 6, 10), line, 11, INK)
@@ -277,7 +303,7 @@ put_menu :: proc(title, line: string, stars: int, choices: []Choice) {
 		width := max(220, text_width(choice.text, 12) + 48)
 		rounded(.Front, at_point(0, y, 10), width, h, h / 2, PURPLE if i == 0 else 0xe9defc)
 		text(.Front, at_point(0, y, 10.1), choice.text, 13 if i == 0 else 12, WHITE if i == 0 else 0x5a2fb0)
-		button(0, y, width, h, choice.action)
+		if shown == 1 do button(0, y, width, h, choice.action) // so a last tap on the board can't hit it
 		y += h / 2 + 12
 	}
 }
@@ -297,9 +323,16 @@ put_pause :: proc() {
 }
 
 @(private = "file")
-put_end :: proc() {
+put_end :: proc(before: f32) {
 	won := state.status == .Won
 	left := int(state.moves_left)
+	stars := int(stars_for(left, len(current.moves))) if won else 0
+	if !calm do for i in 0 ..< stars do if before < star_time(i) && end_age >= star_time(i) {
+		// The last star of three brings the most.
+		x, y := f32(i - 1) * 59 * window.point, window.up / 2 - (window.h / 2 - 120) * window.point
+		spray(&confetti, x, y, TILE_COLORS[:], 60 if i == 2 else 24, speed = 9 if i == 2 else 6, size = 0.26, life = 1.6, gravity = 9, long = 1.6)
+		platform_buzz(15)
+	}
 	choices: [dynamic; 4]Choice
 	if !won do append(&choices, Choice{"try again", {kind = .Play, level = current.level}})
 	else if current.level < len(rules.levels) do append(&choices, Choice{"next level", {kind = .Play, level = current.level + 1}})
@@ -309,8 +342,9 @@ put_end :: proc() {
 	put_menu(
 		"level cleared!" if won else "out of moves" if state.status == .Lost else "end of replay",
 		join("", left, " move left over" if left == 1 else " moves left over") if won else "so close. give it another go!",
-		int(stars_for(left, len(current.moves))) if won else 0,
+		stars,
 		choices[:],
+		1 if calm else min(1, end_age / 0.3),
 	)
 }
 

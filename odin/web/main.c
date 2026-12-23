@@ -20,6 +20,11 @@ EM_JS(int, js_words, (char *buffer, int size), {
   return stringToUTF8((q.has('debug') ? 'debug ' : "") + words, buffer, size);
 })
 
+// Browsers refuse it before the first tap, and iPhones don't have it.
+EM_JS(void, js_buzz, (int milliseconds), {
+  if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(milliseconds);
+})
+
 EM_JS(int, js_ask, (char *buffer, int size), {
   const text = prompt('Seed or replay code');
   return text === null ? -1 : stringToUTF8(text, buffer, size);
@@ -55,6 +60,7 @@ EM_JS(void, js_store, (const char *text, int length), {
 unsigned web_seed(void) { return js_seed(); }
 bool web_calm(void) { return js_calm(); }
 int web_words(char *buffer, int size) { return js_words(buffer, size); }
+void web_buzz(int milliseconds) { js_buzz(milliseconds); }
 int web_ask(char *buffer, int size) { return js_ask(buffer, size); }
 int web_address(char *buffer, int size) { return js_address(buffer, size); }
 int web_load(char *buffer, int size) { return js_load(buffer, size); }

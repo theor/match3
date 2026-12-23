@@ -437,21 +437,38 @@ fire :: proc(s: ^State, index: int, log: ^Log) {
 	group := group_at(s, index)
 	if len(group.cells) == 1 do hit(&f, index, 0)
 	else do merge(&f, index, &group)
+	go_off(&f)
+}
 
+// Sets off the boosters in these cells one after the other, and drops what is above. Not a move, only a show for after a win.
+celebrate :: proc(s: ^State, cells: []u8, log: ^Log) {
+	f := Firing {
+		s   = s,
+		log = log,
+	}
+	for cell, k in cells do hit(&f, int(cell), 2 * k)
+	go_off(&f)
+	emit(log, .Clear_Done)
+	fall(s, log)
+}
+
+@(private)
+go_off :: proc(f: ^Firing) {
+	s := f.s
 	for k := 0; k < len(f.queue); k += 1 {
 		b := f.queue[k]
 		x, y := b.index % s.width, b.index / s.width
 		#partial switch b.tile.kind {
 		case .Rocket_H:
-			blast_row(&f, x, y, b.tick)
+			blast_row(f, x, y, b.tick)
 		case .Rocket_V:
-			blast_column(&f, x, y, b.tick)
+			blast_column(f, x, y, b.tick)
 		case .Bomb:
-			blast_square(&f, x, y, 1, b.tick)
+			blast_square(f, x, y, 1, b.tick)
 		case .Disco:
-			emit(log, .Blast, u32(Kind.Disco), b.index, b.tick)
+			emit(f.log, .Blast, u32(Kind.Disco), b.index, b.tick)
 			for i in 0 ..< count(s) {
-				if s.cells[i].kind == .Animal && s.cells[i].color == b.tile.color do hit(&f, i, b.tick + 1)
+				if s.cells[i].kind == .Animal && s.cells[i].color == b.tile.color do hit(f, i, b.tick + 1)
 			}
 		}
 	}

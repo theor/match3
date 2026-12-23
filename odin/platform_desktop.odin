@@ -19,6 +19,9 @@ platform_words :: proc(buffer: []u8) -> string {
 	return string(buffer[:n])
 }
 
+// Shakes a phone, where that is possible.
+platform_buzz :: proc(milliseconds: int) {}
+
 // Asks for a line of text. Only the browser can, where phones need it to show their keyboard.
 platform_ask :: proc(buffer: []u8) -> (text: string, ok: bool) {
 	return

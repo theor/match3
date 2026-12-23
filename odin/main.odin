@@ -19,6 +19,8 @@ Screen :: enum u8 {
 }
 
 screen: Screen
+@(private = "file")
+ending: f32 // seconds since the last thing on the board came to rest
 progress: Save
 // The board on screen, from its first move. It is also what gets saved, copied and replayed.
 current: rules.Replay
@@ -38,6 +40,13 @@ watch_wait: f32
 @(private = "file")
 trying: bool
 
+// The tile touched while the board was still moving. It is played as soon as the board is ready, unless that takes too long.
+@(private = "file")
+early: struct {
+	tile: u32,
+	age:  f32,
+}
+
 main :: proc() {
 	start_game()
 }
@@ -55,6 +64,7 @@ start_game :: proc "c" () {
 			width = 520,
 			height = 840,
 			sample_count = 4,
+			depth_format = .DEPTH_STENCIL, // the stencil hides tiles that wait above the board
 			high_dpi = true,
 			enable_clipboard = true,
 			window_title = "Animal Blast",
@@ -109,6 +119,7 @@ open :: proc(level: int, seed: u32, state: rules.State) {
 	screen = .Playing
 	watching = false
 	copied = false
+	early, ending = {}, 0
 	board_reset(state)
 }
 
@@ -207,6 +218,7 @@ frame :: proc "c" () {
 advance :: proc(dt: f32) {
 	if screen == .Map do return
 	board_update(now, dt)
+	early.age += dt
 	if board_busy() || screen != .Playing do return
 	if watching {
 		watch_wait += dt * speed
@@ -217,10 +229,19 @@ advance :: proc(dt: f32) {
 			tap(int(watched.moves[next]))
 			return
 		}
-		watching = false
-		screen = .Ended
+	} else if state.status == .Playing {
+		cell, ok := board_cell_of(early.tile)
+		in_time := early.age < 0.8
+		early = {}
+		if ok && in_time do tap(cell)
+		return
 	}
-	if state.status != .Playing do screen = .Ended
+	if board_celebrate() do return
+	// A moment to see how it ended.
+	ending += dt
+	if ending < 0.35 do return
+	watching = false
+	screen = .Ended
 }
 
 // ---------- Input ----------
@@ -281,6 +302,9 @@ key :: proc(code: sapp.Keycode) {
 
 // What a press on the board does, if it isn't on a button.
 press_board :: proc(x, y: f32) {
-	if debug_open || screen != .Playing || watching || board_busy() || state.status != .Playing do return
-	if cell, ok := cell_at(x, y); ok do tap(cell)
+	if debug_open || screen != .Playing do return
+	if party_age > 0.5 do screen = .Ended // seen enough of the rockets
+	if watching || state.status != .Playing do return
+	if board_busy() do early = {board_tile_at(board_point(x, y)), 0}
+	else if cell, ok := cell_at(x, y); ok do tap(cell)
 }

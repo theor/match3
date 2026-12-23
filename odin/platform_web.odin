@@ -10,6 +10,7 @@ foreign env {
 	web_seed :: proc() -> u32 ---
 	web_calm :: proc() -> bool ---
 	web_words :: proc(buffer: [^]u8, size: c.int) -> c.int ---
+	web_buzz :: proc(milliseconds: c.int) ---
 	web_ask :: proc(buffer: [^]u8, size: c.int) -> c.int ---
 	web_address :: proc(buffer: [^]u8, size: c.int) -> c.int ---
 	web_load :: proc(buffer: [^]u8, size: c.int) -> c.int ---
@@ -24,6 +25,9 @@ platform_calm :: proc() -> bool {
 }
 platform_words :: proc(buffer: []u8) -> string {
 	return string(buffer[:web_words(raw_data(buffer), c.int(len(buffer)))])
+}
+platform_buzz :: proc(milliseconds: int) {
+	web_buzz(c.int(milliseconds))
 }
 platform_ask :: proc(buffer: []u8) -> (text: string, ok: bool) {
 	n := web_ask(raw_data(buffer), c.int(len(buffer)))

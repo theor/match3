@@ -176,3 +176,83 @@ debug_menu :: proc(t: ^testing.T) {
 	testing.expect_value(t, screen, Screen.Playing)
 	clear(&current.moves)
 }
+
+@(private = "file")
+run_until :: proc(t: ^testing.T, done: proc() -> bool) {
+	for frames := 0; !done(); frames += 1 {
+		if !testing.expect(t, frames < 60 * 30, "it never got there") do return
+		advance(1.0 / 60)
+		now += 1.0 / 60
+	}
+}
+
+@(test)
+a_quick_tap_waits_for_the_board :: proc(t: ^testing.T) {
+	save_beside_the_tests()
+	rules.load_levels(FIXED_LEVELS)
+	debug_open = false
+	// A window where one cell is one pixel, and the middle of the first cell is at (0.5, 8.5).
+	play(1, 42, true)
+	window.cell, window.across, window.up = 1, 8, 9
+	window.left, window.bottom = -3.5, -4
+	press_cell :: proc(i: int) {
+		press_board(f32(i % state.width) + 0.5, f32(state.height - 1 - i / state.width) + 0.5)
+	}
+	first := 0
+	for !rules.can_tap(&state, first) do first += 1
+	press_cell(first)
+	testing.expect_value(t, len(current.moves), 1)
+	testing.expect(t, board_busy())
+
+	// A tile that lies still while the others fall, so it is also where it is seen.
+	second := 0
+	for !rules.can_tap(&state, second) || board_tile_at(f32(second % state.width), f32(second / state.width)) != state.cells[second].id do second += 1
+	press_cell(second)
+	testing.expect_value(t, len(current.moves), 1)
+	run_until(t, proc() -> bool {return len(current.moves) == 2 || !board_busy()})
+	advance(1.0 / 60)
+	testing.expect_value(t, len(current.moves), 2)
+	testing.expect_value(t, int(current.moves[1]), second)
+
+	// One that waits too long is forgotten.
+	speed = 0.1
+	defer speed = 1
+	press_cell(second if board_tile_at(f32(second % state.width), f32(second / state.width)) != 0 else 0)
+	run_until(t, proc() -> bool {return !board_busy()})
+	for _ in 0 ..< 30 do advance(1.0 / 60)
+	testing.expect_value(t, len(current.moves), 2)
+}
+
+@(test)
+moves_left_over_become_rockets :: proc(t: ^testing.T) {
+	save_beside_the_tests()
+	rules.load_levels(FIXED_LEVELS)
+	debug_open = false
+	r, _ := rules.decode("1-1-f-0a030w1k0x0w16111f1e160w0q0x0w")
+	for left in ([4]u32{1, 7, 30, 0}) {
+		resume(r, false)
+		state.moves_left = left
+		won := rules.hash(&state)
+		testing.expect_value(t, screen, Screen.Playing)
+		run_until(t, proc() -> bool {return screen == .Ended})
+		testing.expect_value(t, party_age > 0, left > 0)
+		testing.expect_value(t, board_moves_left(), 0)
+		testing.expect(t, board_settled())
+		testing.expect(t, rules.hash(&state) == won, "the party changed the real board")
+	}
+
+	// A press skips it, but not right after the winning move.
+	resume(r, false)
+	advance(1.0 / 60)
+	press_board(0, 0)
+	testing.expect_value(t, screen, Screen.Playing)
+	for party_age < 0.55 do advance(1.0 / 60)
+	press_board(0, 0)
+	testing.expect_value(t, screen, Screen.Ended)
+
+	calm = true
+	defer calm = false
+	resume(r, false)
+	run_until(t, proc() -> bool {return screen == .Ended})
+	testing.expect_value(t, party_age, 0)
+}

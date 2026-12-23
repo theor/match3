@@ -70,6 +70,9 @@ text, so it works on phones too.
 - **Progress** is in `%LOCALAPPDATA%\Animal Blast`, or in the browser under `animal-blast-odin`. The browser takes over the
   older version's progress the first time, if it was played at the same address.
 - **Screen readers** can't read it, because everything is drawn on one canvas.
+- **Feel:** a tap while tiles still fall is played as soon as they land, blasts shake the board (and the phone), and moves left over
+  after a win become rockets. That last part is only a show: it changes neither the stars nor the replay code. People who asked their
+  system for less motion don't get the shaking, rockets or confetti.
 
 ## Not tried yet
 
