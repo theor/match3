@@ -2,3 +2,4 @@ node_modules
 dist
 .zig-cache
 engine/out
+odin/*.exe
