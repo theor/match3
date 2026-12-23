@@ -1,5 +1,6 @@
 import { LEVELS } from './levels'
-import { TILE_COLORS, renderIcons } from './meshes'
+import { TILE_COLORS } from './animals'
+import { renderIcons } from './meshes'
 import {
   applyMove, createGame, decodeReplay, encodeReplay, hashState, runReplay,
   type Replay, type State,

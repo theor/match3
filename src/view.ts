@@ -1,6 +1,9 @@
 import * as THREE from 'three'
-import { addLights, colorOf, makeTile, material, restyle } from './meshes'
-import { boosterFor, groupAt, type Blast, type State, type Step, type Tile } from './rules'
+import type { Face } from './animals'
+import { Hints } from './hints'
+import { addLights, colorOf, makeTile, restyle } from './meshes'
+import { material } from './parts'
+import { type Blast, type State, type Step, type Tile } from './rules'
 
 // Draws a State and animates Steps. It never decides anything about the game,
 // so frame rate and cosmetic randomness here can't affect a replay.
@@ -9,7 +12,9 @@ const TICK = 0.04
 const MARGIN = 0.3
 
 type Tween = { t: number; duration: number; update: (k: number) => void; done: () => void }
-type View = { mesh: THREE.Mesh; tile: Tile; badge?: THREE.Mesh }
+type View = { mesh: THREE.Mesh; tile: Tile; face?: Face }
+
+const calm = window.matchMedia('(prefers-reduced-motion: reduce)')
 
 const easeOutBack = (k: number) => 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2
 
@@ -19,7 +24,10 @@ export class BoardView {
   private camera = new THREE.OrthographicCamera()
   private group = new THREE.Group()
   private tiles = new Map<number, View>()
+  /** Faces still on the board that a blast is about to reach. */
+  private doomed = new Set<Face>()
   private tweens: Tween[] = []
+  private hints = new Hints()
   private clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0)
   private chip = new THREE.SphereGeometry(0.09, 8, 6)
   private last = performance.now()
@@ -43,6 +51,7 @@ export class BoardView {
   reset(s: State) {
     this.tweens = []
     this.tiles.clear()
+    this.doomed.clear()
     this.group.clear()
     this.width = s.width
     this.height = s.height
@@ -52,11 +61,11 @@ export class BoardView {
       new THREE.MeshBasicMaterial({ color: 0x4b3a78 }),
     )
     back.position.set((s.width - 1) / 2, (s.height - 1) / 2, -1)
-    this.group.add(back)
+    this.group.add(back, this.hints.group)
 
     s.cells.forEach((tile, i) => tile && this.add(tile, i % s.width, Math.floor(i / s.width)))
     this.layout()
-    this.showHints(s)
+    this.hints.show(s, (id) => this.tiles.get(id)!)
   }
 
   cellAt(clientX: number, clientY: number): number | null {
@@ -77,14 +86,14 @@ export class BoardView {
   wait = (seconds: number) => this.tween(seconds, () => {})
 
   async play(steps: Step[], s: State) {
-    this.clearHints()
+    this.hints.clear()
     for (const step of steps) {
       if (step.type === 'clear') await this.playClear(step)
       else if (step.type === 'transform') await this.playTransform(step)
       else if (step.type === 'fall') await this.playFall(step)
       else await this.playShuffle(step)
     }
-    this.showHints(s)
+    this.hints.show(s, (id) => this.tiles.get(id)!)
   }
 
   // ---------- Steps ----------
@@ -95,23 +104,37 @@ export class BoardView {
       const view = this.tiles.get(id)
       if (!view) continue
       this.tiles.delete(id)
-      const { mesh, tile } = view
+      const { mesh, tile, face } = view
       if (created && tile.type === 'animal') {
         // A big group rushes together to become the booster.
         const { x, y } = mesh.position
         const to = this.spot(created.index)
         waits.push(
-          this.tween(0.18, (k) => mesh.position.set(x + (to.x - x) * k * k, y + (to.y - y) * k * k, 0.1)).then(() => {
+          this.tween(0.18, (k) => {
+            mesh.position.set(x + (to.x - x) * k * k, y + (to.y - y) * k * k, 0.1)
+            mesh.scale.setScalar(1 - 0.4 * k * k)
+            face?.pose({ open: 0.1 })
+          }).then(() => {
             this.group.remove(mesh)
           }),
         )
       } else {
         waits.push(
-          this.tween(0.1, (k) => mesh.scale.setScalar(1 + k * 0.25), tick * TICK).then(() => {
+          this.tween(0.12, (k) => {
+            mesh.scale.setScalar(1 + k * 0.25)
+            if (!face) return
+            this.doomed.delete(face)
+            face.pose({ open: 1 + 0.45 * k, tall: 1 + 0.12 * k }) // a gasp, just before the pop
+          }, tick * TICK).then(() => {
+            if (face) this.leap(face, awayFrom(mesh.position, blasts.map((b) => this.spot(b.index))))
             this.group.remove(mesh)
             this.burst(mesh.position, colorOf(tile))
           }),
         )
+        if (face && tick > 0) {
+          face.scared = true
+          this.doomed.add(face)
+        }
       }
     }
     await Promise.all(waits)
@@ -128,6 +151,8 @@ export class BoardView {
         const view = this.tiles.get(tile.id)!
         return this.tween(0, () => {}, i * TICK).then(() => {
           view.tile = tile
+          if (view.face) view.mesh.remove(view.face.root)
+          view.face = undefined
           restyle(view.mesh, tile)
           return this.tween(0.2, (k) => view.mesh.scale.setScalar(0.5 + 0.5 * easeOutBack(k)))
         })
@@ -210,6 +235,26 @@ export class BoardView {
     })
   }
 
+  /** The tile is gone and the animal jumps free, tumbling out of view. It never holds up the game. */
+  private leap(face: Face, side: number) {
+    const { root } = face
+    this.group.attach(root)
+    face.release()
+    const { x, y } = root.position
+    const size = root.scale.x
+    const vx = side * (1.5 + Math.random() * 2)
+    const vy = 4.2 + Math.random() * 2
+    const spin = -side * (calm.matches ? 0 : 3 + Math.random() * 4)
+    void this.tween(0.7, (k) => {
+      const t = k * 0.7
+      root.position.set(x + vx * t, y + vy * t - 10 * t * t, 3)
+      root.rotation.z = spin * t
+      root.scale.setScalar(Math.max(0.01, size * (1 + 0.25 * Math.sin(k * Math.PI)) * (1 - k ** 4)))
+      const flap = 0.4 * Math.sin(k * 22)
+      face.pose({ open: 0.12, earL: flap, earR: flap }) // eyes squeezed shut with joy
+    }).then(() => this.group.remove(root))
+  }
+
   private burst(at: THREE.Vector3, color: number) {
     const mat = new THREE.MeshBasicMaterial({ color })
     const chips = Array.from({ length: 5 }, (_, i) => {
@@ -230,43 +275,15 @@ export class BoardView {
     })
   }
 
-  // ---------- Hints: a small booster on groups big enough to make one ----------
-
-  private showHints(s: State) {
-    const seen = new Set<number>()
-    s.cells.forEach((tile, i) => {
-      if (tile?.type !== 'animal' || seen.has(i)) return
-      const group = groupAt(s, i)
-      group.forEach((g) => seen.add(g))
-      const booster = boosterFor(group.length)
-      if (!booster) return
-      for (const g of group) {
-        const view = this.tiles.get(s.cells[g]!.id)!
-        const badge = makeTile({ type: booster === 'rocket' ? 'rocketV' : booster, color: tile.color })
-        badge.scale.setScalar(0.34)
-        badge.position.set(0.31, -0.3, 0.6)
-        view.mesh.add(badge)
-        view.badge = badge
-      }
-    })
-  }
-
-  private clearHints() {
-    for (const view of this.tiles.values()) {
-      if (view.badge) view.mesh.remove(view.badge)
-      view.badge = undefined
-    }
-  }
-
   // ---------- Plumbing ----------
 
   private spot = (index: number) => ({ x: index % this.width, y: Math.floor(index / this.width) })
 
   private add(tile: Tile, x: number, y: number): View {
-    const mesh = makeTile(tile)
+    const { mesh, face } = makeTile(tile)
     mesh.position.set(x, y, 0)
     this.group.add(mesh)
-    const view = { mesh, tile: { ...tile } }
+    const view = { mesh, face, tile: { ...tile } }
     this.tiles.set(tile.id, view)
     return view
   }
@@ -294,6 +311,8 @@ export class BoardView {
   private frame = (now: number) => {
     const dt = Math.min((now - this.last) / 1000, 0.05) // no jump after the app was in the background
     this.last = now
+    for (const { face } of this.tiles.values()) if (face?.root.visible) face.idle(now / 1000, calm.matches)
+    for (const face of this.doomed) face.idle(now / 1000, calm.matches)
     const running = this.tweens
     this.tweens = []
     const alive = running.filter((tw) => {
@@ -306,9 +325,18 @@ export class BoardView {
       return false
     })
     this.tweens = [...alive, ...this.tweens]
+    this.hints.animate(now)
     this.renderer.render(this.scene, this.camera)
     requestAnimationFrame(this.frame)
   }
+}
+
+/** Which way to jump: away from the nearest blast, or either way if there is none beside it. */
+function awayFrom(at: { x: number; y: number }, blasts: { x: number; y: number }[]): 1 | -1 {
+  const distance = (b: { x: number; y: number }) => Math.hypot(at.x - b.x, at.y - b.y)
+  const nearest = [...blasts].sort((a, b) => distance(a) - distance(b))[0]
+  const dx = nearest ? at.x - nearest.x : 0
+  return dx > 0 || (dx === 0 && Math.random() < 0.5) ? 1 : -1
 }
 
 function roundedRect(w: number, h: number, r: number): THREE.Shape {
