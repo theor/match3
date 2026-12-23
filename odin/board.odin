@@ -40,6 +40,7 @@ Leaper :: struct {
 	at, speed: Point,
 	spin:      f32,
 	size, age: f32,
+	chick:     bool, // not an animal, but a chick that was rescued
 }
 
 @(private = "file")
@@ -73,6 +74,8 @@ Slide :: struct {
 @(private = "file")
 Refuse :: struct {}
 @(private = "file")
+Rescue :: struct {}
+@(private = "file")
 Streak :: struct {
 	at:     Point,
 	across: bool,
@@ -102,6 +105,7 @@ Tween :: struct {
 		Land,
 		Slide,
 		Refuse,
+		Rescue,
 		Streak,
 		Burst,
 	},
@@ -114,6 +118,7 @@ Step :: enum u8 {
 	Clear,
 	Create,
 	Fall,
+	Rescue, // and back to Fall, if there were any
 	Shuffle,
 	Done,
 }
@@ -133,6 +138,8 @@ tweens, running: Tweens
 events: rules.Log
 @(private = "file")
 step: Step = .Done
+@(private = "file")
+falls: int // how many times the tiles have fallen already in this move
 @(private = "file")
 hints_age: f32
 
@@ -225,6 +232,12 @@ board_moves_left :: proc() -> int {
 	return left - left * party_shown / party_rockets if party_rockets > 0 else left
 }
 
+// For the header: a chick only counts once it has been seen to land.
+board_chicks_left :: proc() -> (left: int) {
+	for v in views do if v.tile.kind == .Chick do left += 1
+	return
+}
+
 // The tile that is seen at a place, wherever it is falling to. 0 if there is none.
 board_tile_at :: proc(x, y: f32) -> u32 {
 	for v in views do if abs(v.at.x - x) <= 0.5 && abs(v.at.y - y) <= 0.5 do return v.tile.id
@@ -267,7 +280,10 @@ board_update :: proc(now: f64, real_dt: f32) {
 		append(&tweens, tw)
 	}
 	for step != .Done && !blocked() {
-		step = Step(int(step) + 1)
+		if step == .Rescue && falls_again() {
+			falls += 1
+			step = .Fall
+		} else do step = Step(int(step) + 1)
 		begin_step()
 	}
 	if was_busy && !board_busy() do show_hints()
@@ -279,6 +295,13 @@ board_update :: proc(now: f64, real_dt: f32) {
 	}
 	update_particles(&bits, dt)
 	update_particles(&sparks, dt)
+}
+
+@(private = "file")
+falls_again :: proc() -> bool {
+	total := 0
+	for e in events do if e.kind == .Fall_Begin do total += 1
+	return total > falls + 1
 }
 
 @(private = "file")
@@ -319,7 +342,8 @@ show_hints :: proc() {
 
 @(private = "file")
 begin_step :: proc() {
-	order := 0
+	if step == .Transform do falls = 0
+	order, fall := 0, -1
 	for e in events do #partial switch e.kind {
 	case .Transformed:
 		if step != .Transform do continue
@@ -348,10 +372,14 @@ begin_step :: proc() {
 		add_view(tile, at)
 		spray(&sparks, at.x, at.y, GOLD, 22, speed = 6, size = 0.36, life = 0.7, gravity = 0)
 		start(0.2, Appear{}, tile.id)
+	case .Fall_Begin:
+		fall += 1
+	case .Rescued:
+		if step == .Rescue && fall == falls do start(0.3, Rescue{}, e.a)
 	case .Moved:
-		if step == .Fall do drop(e.a, int(e.b))
+		if step == .Fall && fall == falls do drop(e.a, int(e.b))
 	case .Spawned:
-		if step != .Fall do continue
+		if step != .Fall || fall != falls do continue
 		tile := transmute(rules.Tile)e.a
 		add_view(tile, {spot(int(e.b)).x, f32(e.c)})
 		drop(tile.id, int(e.b))
@@ -488,6 +516,10 @@ on_move :: proc(tw: ^Tween, k: f32) {
 		v.wide, v.tall = 1 + squash, 1 - squash
 	case Slide:
 		v.at = w.from + (w.to - w.from) * k * k * (3 - 2 * k)
+	case Rescue:
+		// Crouches, then jumps out of the board.
+		squash := math.sin(k * math.PI) * 0.22
+		v.wide, v.tall = 1 + squash, 1 - squash
 	case Refuse:
 		v.turn = math.sin(k * math.PI * 4) * 0.12 * (1 - k)
 	}
@@ -526,6 +558,21 @@ on_finish :: proc(tw: ^Tween) {
 		spray(&bits, v.at.x, v.at.y, SHARDS, 24, speed = 6, size = 0.2, long = 1.8, life = 0.75, gravity = 12, spread = 0.45)
 		spray(&sparks, v.at.x, v.at.y, SHARDS[:1], 8, speed = 4, size = 0.42, gravity = 0, spread = 0.4)
 		start(0.5, Shake{}, tw.id, free = true)
+	case Rescue:
+		append(
+			&leapers,
+			Leaper {
+				chick = true,
+				at    = v.at,
+				speed = {-1.2 if v.at.x > f32(state.width - 1) / 2 else 1.2, 7.5},
+				spin  = 0 if calm else between(-2, 2),
+				size  = 1.25,
+			},
+		)
+		spray(&sparks, v.at.x, v.at.y, GOLD, 30, speed = 8, size = 0.45, life = 0.8, gravity = 0)
+		spray(&bits, v.at.x, v.at.y, TILE_COLORS[:], 24, speed = 8, size = 0.2, life = 0.9, long = 1.6)
+		if !calm do platform_buzz(30)
+		remove_view(tw.id)
 	case Drop:
 		// The landing squash plays on after the move is over, so it never holds up the next tap.
 		start(0.16, Land{}, tw.id, free = true)
@@ -541,7 +588,12 @@ board_put :: proc(at_rest: Place, now: f64) {
 		put(.Board, shape.backing, moved(board, spot(i).x, spot(i).y, -1))
 	}
 	for v in views {
-		at := scaled(turned(moved(board, v.at.x, v.at.y, v.z), v.turn), v.wide, v.tall, 1)
+		turn := v.turn
+		if v.tile.kind == .Chick {
+			put_way_down(board, int(math.round(v.at.x)), now)
+			if !calm do turn += 0.07 * f32(math.sin(now * 3.1 + f64(v.at.x)))
+		}
+		at := scaled(turned(moved(board, v.at.x, v.at.y, v.z), turn), v.wide, v.tall, 1)
 		put_tile(.Tiles, v.tile, at)
 		if v.hint != .None do put_hint(v, at, now)
 		else if v.tile.kind == .Animal do put_face(.Tiles, v.face.kind, v.face.pose, at)
@@ -556,7 +608,9 @@ board_put :: proc(at_rest: Place, now: f64) {
 		pose.ear_l = 0.4 * math.sin(k * 22)
 		pose.ear_r = pose.ear_l
 		at := moved(board, l.at.x + l.speed.x * t, l.at.y + l.speed.y * t - 10 * t * t, 3)
-		put_face(.Free, l.face.kind, pose, scaled(turned(at, l.spin * t), size, size, size))
+		at = scaled(turned(at, l.spin * t), size, size, size)
+		if l.chick do put(.Free, shape.chick, at)
+		else do put_face(.Free, l.face.kind, pose, at)
 	}
 	for tw in tweens do if tw.t >= 0 {
 		k := min(1, tw.t / tw.duration)
@@ -573,6 +627,15 @@ board_put :: proc(at_rest: Place, now: f64) {
 		}
 	}
 	put_particles(board)
+}
+
+// An arrow under the column of a chick, because that is where it has to go.
+@(private = "file")
+put_way_down :: proc(board: Place, x: int, now: f64) {
+	i := rules.ground(&state, x)
+	if i < 0 do return
+	bounce: f32 = 0 if calm else 0.05 * f32(math.sin(now * 5))
+	put(.Free, shape.arrow, scaled(moved(board, f32(x), spot(i).y - 0.62 + bounce, 1), 0.36, 0.36, 1), linear(0xffe75e))
 }
 
 // The booster sits low and to one side, because eyes and ears are what tell the animals apart.
@@ -618,6 +681,8 @@ put_tile :: proc(layer: Layer, tile: rules.Tile, at: Place) {
 		put(layer, shape.disco[tile.color], at)
 	case .Crate:
 		put(layer, shape.crate, at)
+	case .Chick:
+		put(layer, shape.chick, at)
 	}
 }
 

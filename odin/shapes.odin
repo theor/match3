@@ -43,6 +43,7 @@ shape: struct {
 	rocket:                           Mesh_Id, // upright: turn it for the other direction
 	bomb, crate, backing:             Mesh_Id,
 	ice, ice_box:                     Mesh_Id,
+	chick, arrow:                     Mesh_Id, // the arrow is one unit wide and points down
 	head, eyes:                       [5]Mesh_Id,
 	ears:                             [5][2]Mesh_Id,
 	sticker_rocket, sticker_bomb:     Mesh_Id, // one unit wide, for the hints
@@ -108,6 +109,13 @@ build_shapes :: proc() {
 	box(CRATE_COLOR, 0.94, 0.94, 0.48)
 	for y in ([3]f32{-0.26, 0, 0.26}) do box(0xd09a5e, 0.78, 0.2, 0.1, {scale = 1, at = {0, y, FRONT}})
 	box(0x8a5a30, 0.98, 0.13, 0.08, {scale = 1, at = {0, 0, FRONT + 0.06}, turn = PI / 4})
+	end()
+
+	shape.chick = begin()
+	chick()
+	end()
+	shape.arrow = begin()
+	for s in SIDES do capsule(rgb(WHITE), {s * 0.38, 0.17}, {0, -0.17}, 0.12)
 	end()
 
 	shape.ice_box = begin()
@@ -278,6 +286,27 @@ ear :: proc(kind: int, s: f32) {
 	case:
 		blob(WHITE, s * 0.14, 0.25, 0.085, 0.2, 0, s * -0.12)
 		blob(0xffa9c6, s * 0.14, 0.25, 0.045, 0.14, 0.05, s * -0.12)
+	}
+}
+
+// Sits in the lower half of its egg.
+@(private = "file")
+chick :: proc() {
+	YELLOW :: 0xffe75e
+	for s in ([3]f32{-1, 0, 1}) do blob(YELLOW, s * 0.045, 0.41 - abs(s) * 0.02, 0.028, 0.075, -0.1, s * -0.5, 0.04)
+	blob(YELLOW, 0, 0.06, 0.33, 0.33, -0.1, 0, 0.25)
+	for s in SIDES {
+		blob(EYE, s * 0.125, 0.13, 0.048, 0.06, 0.12, 0, 0.04)
+		blob(WHITE, s * 0.125 + 0.015, 0.152, 0.017, 0.017, 0.155, 0, 0.02)
+		blob(0xffa38a, s * 0.22, 0.05, 0.05, 0.03, 0.08, 0, 0.04)
+	}
+	blob(0xff8a1f, 0, 0.055, 0.075, 0.045, 0.15, 0, 0.06)
+
+	SHELL :: 0xf6efff
+	blob(SHELL, 0, -0.24, 0.37, 0.2, -0.08, 0, 0.3)
+	for i in -2 ..= 2 {
+		x := f32(i) * 0.135
+		cone(SHELL, 8, {scale = {0.085, 0.15, 0.05}, at = {x, -0.09 + x * x * 0.3, FRONT + 0.17 - x * x * 1.4}})
 	}
 }
 

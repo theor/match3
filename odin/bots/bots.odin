@@ -73,10 +73,26 @@ greedy :: proc(s: ^rules.State, skip := rules.Cells{}) -> (best: int, ok: bool) 
 	return
 }
 
+// How much a tile under a chick counts, compared with one animal of a goal.
+@(private)
+UNDER_CHICK :: 2
+
 // What is left of the goals. Crates and ice count more, because they are harder to reach.
 @(private)
 remaining :: proc(s: ^rules.State) -> (sum: int) {
 	for g in s.goals do sum += int(g.left) * (3 if g.target >= rules.CRATE_GOAL else 1)
+	if !rules.has_chicks(s) do return
+	// What still lies under a chick has to go too, down to the ground.
+	for x in 0 ..< s.width {
+		below := 0
+		for i := x; i < rules.count(s); i += s.width do #partial switch s.cells[i].kind {
+		case .None:
+		case .Chick:
+			sum += below * UNDER_CHICK
+		case:
+			below += 1
+		}
+	}
 	return
 }
 

@@ -8,6 +8,7 @@ Level :: struct {
 	colors, moves:         u32,
 	goals:                 [dynamic; MAX_GOALS]Goal,
 	crates, holes, frozen: Cells,
+	chicks:                Cells,
 }
 
 levels: [dynamic; 200]Level
@@ -68,7 +69,7 @@ read_header :: proc(level: ^Level, line: string) {
 @(private)
 read_drawing :: proc(level: ^Level, text: string) {
 	rest := text
-	crates, frozen: u32
+	crates, frozen, chicks: u32
 	for y := level.height - 1; y >= 0; {
 		line := trim(cut(&rest, '\n'))
 		if len(line) == 0 do continue
@@ -84,6 +85,9 @@ read_drawing :: proc(level: ^Level, text: string) {
 			case '*':
 				level.frozen += {i}
 				frozen += 1
+			case '@':
+				level.chicks += {i}
+				chicks += 1
 			case '_':
 				level.holes += {i}
 			case:
@@ -92,11 +96,12 @@ read_drawing :: proc(level: ^Level, text: string) {
 		}
 		y -= 1
 	}
-	// Crates and ice come before the goals that are written out.
+	// Crates, ice and chicks come before the goals that are written out.
 	goals := level.goals
 	clear(&level.goals)
 	if crates > 0 do append(&level.goals, Goal{CRATE_GOAL, crates})
 	if frozen > 0 do append(&level.goals, Goal{ICE_GOAL, frozen})
+	if chicks > 0 do append(&level.goals, Goal{RESCUE_GOAL, chicks})
 	for g in goals do append(&level.goals, g)
 	assert(len(level.goals) > 0, "levels.txt has a level without goals")
 	for g in level.goals do assert(g.target >= len(ANIMALS) || g.target < level.colors, "levels.txt has a goal for an animal that isn't in its level")

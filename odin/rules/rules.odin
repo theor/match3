@@ -21,6 +21,7 @@ Kind :: enum u8 {
 	Bomb,
 	Disco,
 	Crate,
+	Chick, // falls like an animal, but nothing clears it. It is rescued when it lands on the lowest cell of its column.
 }
 
 Tile :: bit_field u32 {
@@ -34,6 +35,7 @@ Tile :: bit_field u32 {
 // What a goal counts: an animal's colour, or one of these.
 CRATE_GOAL :: 8
 ICE_GOAL :: 9
+RESCUE_GOAL :: 10
 Goal :: struct {
 	target, left: u32,
 }
@@ -57,6 +59,7 @@ Event_Kind :: enum u32 {
 	Spawned, // tile, index, from y
 	Shuffle_Begin,
 	Shuffled, // id, index
+	Rescued, // id, index. Another Fall_Begin follows.
 }
 Event :: struct {
 	kind:    Event_Kind,
@@ -133,6 +136,7 @@ create :: proc(level: ^Level, seed: u32) -> (s: State) {
 	s.goals = level.goals
 	s.holes = level.holes
 	for i in 0 ..< count(&s) do if i in level.crates do s.cells[i] = new_tile(&s, .Crate, 0)
+	for i in 0 ..< count(&s) do if i in level.chicks do s.cells[i] = new_tile(&s, .Chick, 0)
 	for i in 0 ..< count(&s) {
 		if s.cells[i].kind != .None || i in s.holes do continue
 		s.cells[i] = new_tile(&s, .Animal, random_int(&s, s.colors))
@@ -178,7 +182,7 @@ neighbors :: proc(s: ^State, i: int) -> (out: [dynamic; 4]int) {
 group_at :: proc(s: ^State, start: int) -> (out: Group) {
 	if start < 0 || start >= count(s) do return
 	first := s.cells[start]
-	if first.kind == .None || first.kind == .Crate do return
+	if first.kind == .None || first.kind == .Crate || first.kind == .Chick do return
 	add(&out, start)
 	for k := 0; k < len(out.cells); k += 1 {
 		near := neighbors(s, int(out.cells[k]))
@@ -234,7 +238,7 @@ play :: proc(s: ^State, index: int, log: ^Log) -> bool {
 	return true
 }
 
-// The first half of a move: everything that clears. All goal progress happens here.
+// The first half of a move: everything that clears. All goal progress happens here, except rescues.
 // Only for a cell that can be tapped.
 blast :: proc(s: ^State, index: int, log: ^Log) {
 	s.moves_left -= 1
@@ -246,6 +250,7 @@ blast :: proc(s: ^State, index: int, log: ^Log) {
 @(private)
 settle :: proc(s: ^State, log: ^Log) {
 	fall(s, log)
+	for rescue(s, log) do fall(s, log)
 	left: u32
 	for g in s.goals do left += g.left
 	if left == 0 do s.status = .Won
@@ -276,6 +281,7 @@ remove :: proc(s: ^State, i: int) -> Tile {
 	s.cells[i] = {}
 	if tile.kind == .Crate do count_goal(s, CRATE_GOAL)
 	if tile.kind == .Animal do count_goal(s, tile.color)
+	if tile.kind == .Chick do count_goal(s, RESCUE_GOAL)
 	return tile
 }
 
@@ -360,6 +366,31 @@ fall :: proc(s: ^State, log: ^Log) {
 	}
 }
 
+// Takes the chicks off the ground. Returns whether there were any, because then what is above them has to fall.
+@(private)
+rescue :: proc(s: ^State, log: ^Log) -> (any: bool) {
+	if !has_chicks(s) do return
+	for x in 0 ..< s.width {
+		i := ground(s, x)
+		if i < 0 || s.cells[i].kind != .Chick do continue
+		emit(log, .Rescued, remove(s, i).id, i)
+		any = true
+	}
+	return
+}
+
+// The lowest cell of a column, or -1 if it has none.
+ground :: proc(s: ^State, x: int) -> int {
+	for i := x; i < count(s); i += s.width do if i not_in s.holes do return i
+	return -1
+}
+
+// Whether any chick is still waiting. Quick, because the bots ask it all the time.
+has_chicks :: proc(s: ^State) -> bool {
+	for g in s.goals do if g.target == RESCUE_GOAL do return g.left > 0
+	return false
+}
+
 @(private)
 shuffle_if_stuck :: proc(s: ^State, log: ^Log) {
 	if !is_stuck(s) do return
@@ -400,7 +431,7 @@ shielded :: proc(f: ^Firing, i, tick: int) -> bool {
 
 @(private)
 hit :: proc(f: ^Firing, i, tick: int) {
-	if f.s.cells[i].kind == .None || shielded(f, i, tick) do return
+	if f.s.cells[i].kind == .None || f.s.cells[i].kind == .Chick || shielded(f, i, tick) do return
 	tile := remove(f.s, i)
 	emit(f.log, .Cleared, tile.id, i, tick)
 	if is_booster(tile) do append(&f.queue, type_of(f.queue[0]){tile, i, tick + 1})
@@ -496,7 +527,7 @@ merge :: proc(f: ^Firing, index: int, group: ^Group) {
 		emit(f.log, .Blast, u32(Kind.Disco), index, 1)
 		for i in 0 ..< count(s) {
 			tick := 1 + max(abs(i % s.width - x), abs(i / s.width - y))
-			if s.cells[i].kind == .None || shielded(f, i, tick) do continue
+			if s.cells[i].kind == .None || s.cells[i].kind == .Chick || shielded(f, i, tick) do continue
 			emit(f.log, .Cleared, remove(s, i).id, i, tick)
 		}
 	case discos == 1:

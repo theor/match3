@@ -205,9 +205,11 @@ put_board :: proc() {
 	inner: f32 = 3 if many else 6
 	gap: f32 = 10 if many else 16
 	total := -gap
-	for g in state.goals do total += icon + inner + goal_width(g, size) + gap
+	goals := state.goals
+	for &g in goals do if g.target == rules.RESCUE_GOAL do g.left = u32(board_chicks_left())
+	for g in goals do total += icon + inner + goal_width(g, size) + gap
 	x := -total / 2
-	for g in state.goals {
+	for g in goals {
 		put_goal(g.target, x + icon / 2, 56, icon)
 		x += icon + inner
 		width := goal_width(g, size)
@@ -235,6 +237,8 @@ put_goal :: proc(target: u32, x, y, size: f32) {
 	case rules.ICE_GOAL:
 		put(.Free, shape.ice_box, at)
 		put(.Glow, shape.ice, moved(at, 0, 0, 0.62))
+	case rules.RESCUE_GOAL:
+		put(.Free, shape.chick, at)
 	case:
 		put_animal(int(target), at)
 	}

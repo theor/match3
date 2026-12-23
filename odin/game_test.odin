@@ -256,3 +256,47 @@ moves_left_over_become_rockets :: proc(t: ^testing.T) {
 	run_until(t, proc() -> bool {return screen == .Ended})
 	testing.expect_value(t, party_age, 0)
 }
+
+// Two chicks above each other, which land one after the other in the same move.
+@(test)
+chicks_are_rescued_on_the_ground :: proc(t: ^testing.T) {
+	rules.load_levels("level Test: 2 animals, 9 moves\n...\n.@.\n.@.\n...\n")
+	defer rules.load_levels()
+	s := rules.create(&rules.levels[0], 1)
+	for &tile in s.cells[:3] do tile.color = 0
+	s.cells[2].color = 1
+	log: rules.Log
+	won := s
+	testing.expect(t, rules.play(&won, 0, &log))
+	falls, rescued := 0, 0
+	for e in log {
+		if e.kind == .Fall_Begin do falls += 1
+		if e.kind == .Rescued do rescued += 1
+	}
+	testing.expect_value(t, falls, 3)
+	testing.expect_value(t, rescued, 2)
+	testing.expect_value(t, won.status, rules.Status.Won)
+	for tile in won.cells do testing.expect(t, tile.kind != .Chick)
+
+	board_reset(s)
+	board_tap(0)
+	settle_board(t)
+	testing.expect(t, state.cells == won.cells)
+}
+
+@(test)
+nothing_clears_a_chick :: proc(t: ^testing.T) {
+	rules.load_levels("level Test: 2 animals, 9 moves\n.....\n.....\n..@..\n.....\n#####\n")
+	defer rules.load_levels()
+	CHICK :: 12
+	boosters := [4]rules.Kind{.Rocket_H, .Rocket_V, .Bomb, .Disco}
+	for a in boosters do for b in boosters {
+		s := rules.create(&rules.levels[0], 1)
+		testing.expect(t, s.cells[CHICK].kind == .Chick && !rules.can_tap(&s, CHICK) && len(rules.group_at(&s, CHICK).cells) == 0)
+		id := s.cells[CHICK].id
+		s.cells[CHICK - 1].kind = a
+		s.cells[CHICK - 2].kind = b
+		rules.blast(&s, CHICK - 1, nil)
+		testing.expectf(t, s.cells[CHICK].id == id, "%v and %v cleared the chick", a, b)
+	}
+}

@@ -33,4 +33,5 @@ An average hides a fatal flaw, so these levels are rejected whatever their total
 - Totals differ by up to 6 points from one `--seed` to another, so levels that close together are equally good.
 - Tension favours short levels: two moves are a bigger part of a short game.
 - A level with a single goal always gets 100 for balance.
+- The simple bot is bad at bringing chicks down, so levels with chicks always score high on skill.
 - Bots aren't people. The scores compare levels, they don't predict what a player will feel.

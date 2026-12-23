@@ -146,6 +146,7 @@ difference :: proc(a, b: ^rules.Level) -> f64 {
 		Animal,
 		Crate,
 		Ice,
+		Chick,
 	}
 	// Both are centred, and stand on the same floor. In half cells, because one may be odd and the other even.
 	at :: proc(l: ^rules.Level, x2, y: int) -> Cell {
@@ -155,6 +156,7 @@ difference :: proc(a, b: ^rules.Level) -> f64 {
 		if i in l.holes do return .Outside
 		if i in l.crates do return .Crate
 		if i in l.frozen do return .Ice
+		if i in l.chicks do return .Chick
 		return .Animal
 	}
 	used, different := 0, 0
@@ -166,7 +168,7 @@ difference :: proc(a, b: ^rules.Level) -> f64 {
 		if p != q do different += 1
 	}
 	in_both, in_any := 0, 0
-	for target in u32(0) ..= rules.ICE_GOAL {
+	for target in u32(0) ..= rules.RESCUE_GOAL {
 		has_a, has_b := false, false
 		for g in a.goals do if g.target == target do has_a = true
 		for g in b.goals do if g.target == target do has_b = true
