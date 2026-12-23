@@ -3,3 +3,5 @@ dist
 .zig-cache
 engine/out
 odin/*.exe
+odin/sokol-odin
+odin/web/out
