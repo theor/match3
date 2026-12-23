@@ -75,7 +75,12 @@ init :: proc "c" () {
 	progress = read_save(platform_load(buffer[:]))
 
 	// A replay code, or a level and maybe a seed, opens that board. Anything else opens the map.
-	words := platform_words(buffer[:])
+	words := rules.trim(platform_words(buffer[:]))
+	if len(words) >= 5 && words[:5] == "debug" {
+		debugging = true
+		words = words[5:]
+	}
+	words = rules.trim(words)
 	if r, ok := rules.decode(words); ok && watch(r) do return
 	if level, ok := rules.parse_number(rules.cut(&words, ' '), 10); ok && level >= 1 && int(level) <= len(rules.levels) {
 		seed, chosen := rules.parse_number(rules.trim(words), 10)
@@ -114,13 +119,13 @@ play :: proc(level: int, seed: u32, chosen := false) {
 }
 
 // Rebuilds a saved game from its moves at once, to play on from there.
-resume :: proc(r: rules.Replay) {
+resume :: proc(r: rules.Replay, counting := true) {
 	r := r
 	state, ok := rules.run(&r)
 	if !ok do return
 	open(r.level, r.seed, state)
 	current = r
-	counts = true
+	counts = counting
 }
 
 @(private = "file")
@@ -138,7 +143,6 @@ tap :: proc(cell: int) {
 	store()
 }
 
-@(private = "file")
 store :: proc() {
 	text := write_save(&progress)
 	platform_store(string(text[:]))
@@ -189,6 +193,7 @@ frame :: proc "c" () {
 	context = runtime.default_context()
 	dt := min(f32(sapp.frame_duration()), 0.05) // no jump after the window was hidden
 	now += f64(dt)
+	debug_measure(sapp.frame_duration_unfiltered())
 	measure()
 	advance(dt)
 	put_screen(dt)
@@ -231,7 +236,7 @@ event :: proc "c" (e: ^sapp.Event) {
 	case .MOUSE_UP:
 		if e.mouse_button == .LEFT do release(e.mouse_x, e.mouse_y)
 	case .MOUSE_SCROLL:
-		if screen == .Map do scroll -= e.scroll_y * 40
+		if screen == .Map && !debug_open do scroll -= e.scroll_y * 40
 	case .TOUCHES_BEGAN:
 		if e.num_touches == 1 do press(e.touches[0].pos_x, e.touches[0].pos_y)
 	case .TOUCHES_MOVED:
@@ -241,7 +246,12 @@ event :: proc "c" (e: ^sapp.Event) {
 	case .TOUCHES_CANCELLED:
 		pointer.down = false
 	case .KEY_DOWN:
-		if !e.key_repeat do key(e.key_code)
+		if debug_open do debug_key(e.key_code)
+		else if !e.key_repeat do key(e.key_code)
+	case .CHAR:
+		if debug_open do debug_type(e.char_code)
+	case .CLIPBOARD_PASTED:
+		if debug_open do debug_paste(string(sapp.get_clipboard_string()))
 	}
 }
 
@@ -271,6 +281,6 @@ key :: proc(code: sapp.Keycode) {
 
 // What a press on the board does, if it isn't on a button.
 press_board :: proc(x, y: f32) {
-	if screen != .Playing || watching || board_busy() || state.status != .Playing do return
+	if debug_open || screen != .Playing || watching || board_busy() || state.status != .Playing do return
 	if cell, ok := cell_at(x, y); ok do tap(cell)
 }

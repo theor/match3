@@ -10,6 +10,9 @@ import "core:os"
 import "core:testing"
 import "rules"
 
+// For tests that need one certain level, so that changing the real levels can't break them.
+FIXED_LEVELS :: #load("check/levels.txt", string)
+
 settle_board :: proc(t: ^testing.T) {
 	frames := 0
 	for board_busy() {
@@ -40,7 +43,7 @@ every_level_looks_like_its_rules :: proc(t: ^testing.T) {
 
 @(test)
 merging_boosters_look_like_their_rules :: proc(t: ^testing.T) {
-	rules.load_levels()
+	rules.load_levels(FIXED_LEVELS)
 	boosters := [4]rules.Kind{.Rocket_H, .Rocket_V, .Bomb, .Disco}
 	for a in boosters do for b in boosters {
 		s := rules.create(&rules.levels[16], 3) // crates, ice and missing corners
@@ -55,7 +58,7 @@ merging_boosters_look_like_their_rules :: proc(t: ^testing.T) {
 // Three kinds of merging boosters, and a win with one move left.
 @(test)
 watching_a_replay_twice :: proc(t: ^testing.T) {
-	rules.load_levels()
+	rules.load_levels(FIXED_LEVELS)
 	r, ok := rules.decode("1-1-f-0a030w1k0x0w16111f1e160w0q0x0w")
 	testing.expect(t, ok)
 	expected, _ := rules.run(&r)
@@ -112,10 +115,64 @@ every_shape_fits :: proc(t: ^testing.T) {
 
 @(test)
 the_save_file_is_replaced :: proc(t: ^testing.T) {
-	os.set_env("ANIMAL_BLAST_FOLDER", "out/test-save") // tests run in this folder
+	save_beside_the_tests()
 	buffer: [1024]u8
 	for text in ([2]string{"first, and longer", "second"}) {
 		platform_store(text)
 		testing.expect_value(t, platform_load(buffer[:]), text)
 	}
+}
+
+// So that no test touches the player's own progress. Tests run in the odin folder.
+save_beside_the_tests :: proc() {
+	os.set_env("ANIMAL_BLAST_FOLDER", "out/test-save")
+}
+
+@(test)
+replay_codes_with_mistakes_are_refused :: proc(t: ^testing.T) {
+	rules.load_levels()
+	for bad in ([]string{"hello", "", "999-1-1-00", "1-0-1-", "1-9999-1-", "1-1-1-0", "1-1-1-zz", "1-1-zzzzzzz-", "1-1-1-0G"}) {
+		r, ok := rules.decode(bad)
+		if ok do _, ok = rules.run(&r)
+		testing.expectf(t, !ok, "%q was accepted", bad)
+	}
+}
+
+@(test)
+debug_menu :: proc(t: ^testing.T) {
+	save_beside_the_tests()
+	rules.load_levels(FIXED_LEVELS)
+	debug_open = true
+	debug_paste("42")
+	debug_do(.Level, 3)
+	testing.expect(t, current.level == 3 && !debug_open && screen == .Playing)
+	debug_do(.Load_Seed, 0)
+	testing.expect(t, current.level == 3 && current.seed == 42 && !counts)
+
+	debug_open = true
+	debug_paste(" 1-1-F-0a030w1k0x0w16111f1e160w0q0x0w\n") // as pasted by someone in a hurry
+	debug_do(.Jump, 0)
+	testing.expect_value(t, len(current.moves), 15)
+	testing.expect_value(t, state.status, rules.Status.Won)
+	testing.expect(t, debug_check() && !counts && !debug_open)
+	debug_do(.Undo, 0)
+	testing.expect_value(t, len(current.moves), 14)
+	testing.expect(t, state.status == .Playing && debug_check())
+	debug_do(.Watch, 0)
+	testing.expect(t, watching && len(current.moves) == 0)
+
+	debug_open = true
+	debug_do(.Load_Seed, 0) // a replay code is not a seed
+	testing.expect(t, debug_open)
+	debug_paste("1-1-f-zz")
+	debug_do(.Watch, 0)
+	testing.expect(t, debug_open)
+
+	debug_do(.Unlock, 0)
+	testing.expect_value(t, furthest(&progress), len(rules.levels))
+	debug_do(.Erase, 0)
+	testing.expect_value(t, furthest(&progress), 1)
+	debug_do(.Previous, 0)
+	testing.expect_value(t, screen, Screen.Playing)
+	clear(&current.moves)
 }

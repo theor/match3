@@ -1,5 +1,5 @@
-// The whole game, with no rendering or clock. A port of engine/rules.zig, which stays the original:
-// `node odin/build.mjs test` plays both side by side and compares them after every move.
+// The whole game, with no rendering or clock.
+// `node odin/build.mjs test` compares it with recorded games, see check/check.odin.
 //
 // Same level + same seed + same moves = same board, always. So every random choice goes through
 // random_int, and only integers are used, in loops that run in a fixed order.
@@ -204,6 +204,24 @@ is_stuck :: proc(s: ^State) -> bool {
 		if i + s.width < count(s) && joins(tile, s.cells[i + s.width]) do return false
 	}
 	return true
+}
+
+// Tells boards apart: the same for equal boards, and almost certainly different for others.
+hash :: proc(s: ^State) -> (h: u32) {
+	h = 0x811c9dc5
+	for word in ([?]u32{s.rng, s.next_id, u32(s.width), u32(s.height), s.colors, s.moves_left, u32(s.status)}) do fold(&h, word)
+	for g in s.goals {
+		fold(&h, g.target)
+		fold(&h, g.left)
+	}
+	HOLE :: 7
+	for i in 0 ..< count(s) do fold(&h, HOLE if i in s.holes else transmute(u32)s.cells[i])
+	return
+}
+
+// Adds a number to a hash (FNV-1a).
+fold :: proc(h: ^u32, word: u32) {
+	h^ = (h^ ~ word) * 0x01000193
 }
 
 // ---------- Playing a move ----------

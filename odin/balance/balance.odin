@@ -1,4 +1,5 @@
 // Measures how hard the levels are, by letting a bot play each one many times, and suggests move limits.
+// See BALANCING.md.
 //
 // node odin/build.mjs balance [level numbers] [options]
 //   --games N       games per level
@@ -24,7 +25,7 @@ MOST_MOVES :: 90
 NEVER :: MOST_MOVES + 1
 
 // The program runs in the odin folder.
-LEVELS_FILE :: "../engine/levels.txt"
+LEVELS_FILE :: "levels.txt"
 
 Options :: struct {
 	games:  int,

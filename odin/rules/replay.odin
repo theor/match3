@@ -2,7 +2,7 @@ package rules
 
 // Replay codes are the same as in the web game: version-level-seed-moves, with two characters per move.
 
-// Has to match RULES_VERSION in src/rules.ts.
+// Goes up when a change to the rules or to a level would alter old replays.
 VERSION :: 1
 
 Replay :: struct {

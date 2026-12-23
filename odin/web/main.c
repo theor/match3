@@ -13,11 +13,20 @@ EM_JS(bool, js_calm, (void), {
   return matchMedia('(prefers-reduced-motion: reduce)').matches;
 })
 
-// ?replay=CODE or ?level=2&seed=42, as in the web game
+// ?replay=CODE or ?level=2&seed=42, and ?debug or &debug for the debug menu, as in the web game
 EM_JS(int, js_words, (char *buffer, int size), {
   const q = new URLSearchParams(location.search);
   const words = q.get('replay') ?? `${q.get('level') ?? ""} ${q.get('seed') ?? ""}`;
-  return stringToUTF8(words, buffer, size);
+  return stringToUTF8((q.has('debug') ? 'debug ' : "") + words, buffer, size);
+})
+
+EM_JS(int, js_ask, (char *buffer, int size), {
+  const text = prompt('Seed or replay code');
+  return text === null ? -1 : stringToUTF8(text, buffer, size);
+})
+
+EM_JS(int, js_address, (char *buffer, int size), {
+  return stringToUTF8(location.origin + location.pathname, buffer, size);
 })
 
 EM_JS(int, js_load, (char *buffer, int size), {
@@ -40,6 +49,8 @@ EM_JS(void, js_store, (const char *text, int length), {
 unsigned web_seed(void) { return js_seed(); }
 bool web_calm(void) { return js_calm(); }
 int web_words(char *buffer, int size) { return js_words(buffer, size); }
+int web_ask(char *buffer, int size) { return js_ask(buffer, size); }
+int web_address(char *buffer, int size) { return js_address(buffer, size); }
 int web_load(char *buffer, int size) { return js_load(buffer, size); }
 void web_store(const char *text, int length) { js_store(text, length); }
 

@@ -133,6 +133,8 @@ make_pipeline :: proc(program: sg.Shader, pass: Pass) -> sg.Pipeline {
 	return sg.make_pipeline(desc)
 }
 
+draw_calls: int // in the last frame
+
 put :: proc(layer: Layer, shape: Mesh_Id, place: Place, tint := PLAIN) {
 	if waiting_count == MOST do return
 	waiting[waiting_count] = {place, tint}
@@ -157,6 +159,7 @@ draw_all :: proc(across, up: f32) {
 		sg.write_buffer_transient({src = {data = {&sorted, size}}, dst = {buffer = bindings.vertex_buffers[1]}, size = size})
 	}
 	waiting_count = 0
+	draw_calls = 0
 
 	params := Vs_Params {
 		camera = {2 / across, 2 / up, 0, 0},
@@ -173,6 +176,7 @@ draw_all :: proc(across, up: f32) {
 			bindings.vertex_buffer_offsets[1] = i32(from * size_of(Instance))
 			sg.apply_bindings(bindings)
 			sg.draw(meshes[id].first, meshes[id].count, n)
+			draw_calls += 1
 		}
 	}
 }
@@ -222,14 +226,14 @@ capital :: proc(ch: u8) -> u8 {
 }
 
 // "before", a number and "after" as one text. It lasts until the end of the frame.
-join :: proc(before: string, n: int, after := "") -> string {
+join :: proc(before: string, n: int, after := "", base: u32 = 10) -> string {
 	@(static) buffers: [16][dynamic; 48]u8
 	@(static) last: int
 	last = (last + 1) % len(buffers)
 	out := &buffers[last]
 	clear(out)
 	append(out, before)
-	rules.put_number(out, u32(n), 10)
+	rules.put_number(out, u32(n), base)
 	append(out, after)
 	return string(out[:])
 }

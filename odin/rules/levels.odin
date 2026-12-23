@@ -1,6 +1,6 @@
 package rules
 
-// Reads engine/levels.txt, which is inside the program, when it starts. The format is explained in that file.
+// Reads levels.txt, which is inside the program, when it starts. The format is explained in that file.
 
 Level :: struct {
 	name:                  string,
@@ -12,15 +12,15 @@ Level :: struct {
 
 levels: [dynamic; 200]Level
 
-LEVELS_TEXT :: #load("../../engine/levels.txt", string)
+LEVELS_TEXT :: #load("../levels.txt", string)
 
 @(private)
 ANIMALS := [5]string{"red panda", "cat", "frog", "penguin", "bunny"}
 
-load_levels :: proc() {
+load_levels :: proc(text := LEVELS_TEXT) {
 	clear(&levels)
-	rest := LEVELS_TEXT
-	text: string
+	rest := text
+	drawing: string
 	reading := false
 	for len(rest) > 0 {
 		line := cut(&rest, '\n')
@@ -28,12 +28,12 @@ load_levels :: proc() {
 			append(&levels, Level{})
 			read_header(&levels[len(levels) - 1], line[6:])
 			reading = true
-			text = rest
+			drawing = rest
 		} else if reading && len(trim(line)) > 0 {
 			levels[len(levels) - 1].height += 1
 		}
 		if reading && (len(rest) == 0 || (len(rest) > 6 && rest[:6] == "level ")) {
-			read_drawing(&levels[len(levels) - 1], text)
+			read_drawing(&levels[len(levels) - 1], drawing)
 			reading = false
 		}
 	}

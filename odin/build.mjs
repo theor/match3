@@ -1,8 +1,10 @@
-// node odin/build.mjs run        builds the desktop version and opens it. Also: run LEVEL SEED, or run REPLAY-CODE
+// node odin/build.mjs run        builds the desktop version and opens it. Also: run LEVEL SEED, or run REPLAY-CODE,
+//                                both with `debug` before them for the debug menu
 // node odin/build.mjs desktop    builds odin/out/animal-blast.exe
 // node odin/build.mjs web        builds odin/out/web, to be put on a web server
-// node odin/build.mjs test       plays the rules against the web game's, whole games without a window, and the bots
-// node odin/build.mjs balance    measures how hard the levels are, see README.md
+// node odin/build.mjs test       compares the rules with recorded games, and plays whole games without a window, and the bots
+// node odin/build.mjs record     records those games again, after changing a rule on purpose
+// node odin/build.mjs balance    measures how hard the levels are, see BALANCING.md
 // node odin/build.mjs shader     translates shader.glsl again, with the sokol-shdc that SHDC points to
 // Odin and Emscripten are found through ODIN and EMSDK, or in the home folder; git through GIT or the PATH.
 
@@ -112,10 +114,23 @@ function buildWeb() {
   }
 }
 
-function test() {
-  const rules = join(out, 'check.wasm')
-  odin(['-target:freestanding_wasm32', '-no-entry-point', '-o:speed', `-out:${rules}`], 'build', 'check')
-  run(process.execPath, [join(here, 'check/check.mjs'), rules])
+/** The recorded games, as a program or, with "record", to record them again. */
+function check(args = []) {
+  const exe = join(out, windows ? 'check.exe' : 'check')
+  odin(['-o:speed', `-out:${exe}`], 'build', 'check')
+  run(exe, args)
+}
+
+async function test() {
+  check()
+  const wasm = join(out, 'check.wasm')
+  odin(['-target:freestanding_wasm32', '-no-entry-point', '-o:speed', `-out:${wasm}`], 'build', 'check')
+  const missing = new Proxy({}, { get: (_, name) => () => fail(`The rules called ${String(name)} as WebAssembly`) })
+  const { instance } = await WebAssembly.instantiate(readFileSync(wasm), { env: missing, odin_env: missing })
+  const game = instance.exports.first_difference()
+  if (game >= 0) fail(`Game ${game} went differently than recorded as WebAssembly`)
+  console.log('And the same as WebAssembly')
+
   if (windows) buildWindowsLibraries()
   // One at a time, because the tests share the board.
   odin(['-o:speed', '-define:ODIN_TEST_THREADS=1', `-out:${join(out, 'test.exe')}`], 'test')
@@ -126,8 +141,6 @@ function balance(args) {
   const exe = join(out, windows ? 'balance.exe' : 'balance')
   odin(['-o:speed', '-microarch:native', '-no-bounds-check', `-out:${exe}`], 'build', 'balance')
   run(exe, args)
-  // The web game has to get the new limits too, or the tests will find a difference.
-  if (args.includes('--apply')) run(process.execPath, [join(here, '../engine/run.mjs'), 'build'])
 }
 
 function translateShader() {
@@ -136,12 +149,13 @@ function translateShader() {
 }
 
 const [task, ...words] = process.argv.slice(2)
-if (!['run', 'desktop', 'web', 'test', 'balance', 'shader'].includes(task)) fail('Use: node odin/build.mjs run | desktop | web | test | balance | shader')
+if (!['run', 'desktop', 'web', 'test', 'record', 'balance', 'shader'].includes(task)) fail('Use: node odin/build.mjs run | desktop | web | test | record | balance | shader')
 mkdirSync(out, { recursive: true })
-if (task !== 'balance') fetchSokol()
+if (!['balance', 'record'].includes(task)) fetchSokol()
 if (task === 'balance') balance(words)
+else if (task === 'record') check(['record'])
 else if (task === 'web') buildWeb()
-else if (task === 'test') test()
+else if (task === 'test') await test()
 else if (task === 'shader') translateShader()
 else {
   const exe = buildDesktop()

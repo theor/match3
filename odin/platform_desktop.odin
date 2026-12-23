@@ -19,6 +19,16 @@ platform_words :: proc(buffer: []u8) -> string {
 	return string(buffer[:n])
 }
 
+// Asks for a line of text. Only the browser can, where phones need it to show their keyboard.
+platform_ask :: proc(buffer: []u8) -> (text: string, ok: bool) {
+	return
+}
+
+// The address of the page, without what follows the question mark. Empty if this is not a page.
+platform_address :: proc(buffer: []u8) -> string {
+	return ""
+}
+
 platform_load :: proc(buffer: []u8) -> string {
 	path, _ := save_path()
 	data, err := os.read_entire_file(path, context.temp_allocator)

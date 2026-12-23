@@ -1,99 +1,95 @@
-// The Odin rules behind the same functions and memory layout as engine/wasm.zig, so that
-// check.mjs can play both side by side.
+// Plays thousands of random games and compares each with a recording, so that no rule changes by accident.
+// The first recording was made with the web game's engine, written in Zig.
+//
+// `node odin/build.mjs test` runs this both as a program and as WebAssembly, where int has 32 bits.
+// When a rule was changed on purpose: raise VERSION in rules/replay.odin, then `node odin/build.mjs record`.
 package check
 
 import "../rules"
 import "base:runtime"
 
-HEADER :: 9
-CELLS :: HEADER + 2 * rules.MAX_GOALS
-HOLE :: 7
+// Never changes along with the real levels, or the recording would be worthless.
+LEVELS :: #load("levels.txt", string)
+// A hash of everything that happened in each game, as 8 hex digits.
+RECORDED :: #load("games.txt", string)
 
-board: [CELLS + rules.MAX_CELLS]u32
-out: [4 * 1024]u32
+ROUNDS :: 100
+// Each level is played twice in a round, once with boosters, crates and ice on random cells.
+game_count :: proc() -> int {
+	return ROUNDS * len(rules.levels) * 2
+}
+
+@(private = "file")
+luck: u32
+@(private = "file")
 events: rules.Log
 
-load :: proc() -> (s: rules.State) {
-	s.rng, s.next_id = board[0], board[1]
-	s.width, s.height = int(board[2]), int(board[3])
-	s.colors, s.moves_left = board[4], board[5]
-	s.status = rules.Status(board[6])
-	for i in 0 ..< int(board[7]) do append(&s.goals, rules.Goal{board[HEADER + 2 * i], board[HEADER + 2 * i + 1]})
-	for i in 0 ..< rules.count(&s) {
-		cell := board[CELLS + i]
-		if cell & 7 == HOLE do s.holes += {i}
-		else do s.cells[i] = transmute(rules.Tile)cell
+@(private = "file")
+random :: proc(n: u64) -> u32 {
+	luck = luck * 1103515245 + 12345
+	return u32(u64(luck) * n >> 32)
+}
+
+play_game :: proc(number: int) -> (hash: u32) {
+	luck = u32(number + 1) * 2654435761
+	hash = 0x811c9dc5
+	r := rules.Replay {
+		level = number / 2 % len(rules.levels) + 1,
+	}
+	r.seed = random(1 << 32)
+	s := rules.create(&rules.levels[r.level - 1], r.seed)
+	mixed := number % 2 == 1
+	if mixed do for i in 0 ..< rules.count(&s) {
+		tile := &s.cells[i]
+		if tile.kind != .Animal || random(4) != 0 do continue
+		tile.kind = rules.Kind(1 + random(6))
+		tile.color = 0 if tile.kind == .Crate else random(u64(s.colors))
+		tile.frozen = tile.kind == .Animal
+	}
+
+	rules.fold(&hash, rules.hash(&s))
+	for s.status == .Playing {
+		cell := int(random(u64(rules.count(&s))))
+		group := rules.group_at(&s, cell)
+		for i in group.cells do rules.fold(&hash, u32(i))
+		clear(&events)
+		can := rules.can_tap(&s, cell)
+		if rules.play(&s, cell, &events) != can do return 0
+		rules.fold(&hash, u32(can))
+		if !can do continue
+		for e in events {
+			rules.fold(&hash, u32(e.kind))
+			rules.fold(&hash, e.a)
+			rules.fold(&hash, e.b)
+			rules.fold(&hash, e.c)
+		}
+		rules.fold(&hash, rules.hash(&s))
+		append(&r.moves, u8(cell))
+	}
+
+	if !mixed { 	// the replay code has to bring back the same board
+		code := rules.encode(&r)
+		for ch in code do rules.fold(&hash, u32(ch))
+		back, ok := rules.decode(string(code[:]))
+		if !ok do return 0
+		again, possible := rules.run(&back)
+		if !possible || rules.hash(&again) != rules.hash(&s) do return 0
 	}
 	return
 }
 
-save :: proc(s: ^rules.State) {
-	header := [HEADER]u32{s.rng, s.next_id, u32(s.width), u32(s.height), s.colors, s.moves_left, u32(s.status), u32(len(s.goals)), 0}
-	copy(board[:], header[:])
-	for g, i in s.goals do board[HEADER + 2 * i], board[HEADER + 2 * i + 1] = g.target, g.left
-	for i in 0 ..< rules.count(s) do board[CELLS + i] = HOLE if i in s.holes else transmute(u32)s.cells[i]
-}
-
+// The number of the first game that went differently, or -1.
 @(export)
-start :: proc "c" () {
+first_difference :: proc "c" () -> i32 {
 	context = runtime.default_context()
-	rules.load_levels()
-}
-@(export)
-boardAddress :: proc "c" () -> rawptr {return &board}
-@(export)
-outAddress :: proc "c" () -> rawptr {return &out}
-@(export)
-levelCount :: proc "c" () -> u32 {return u32(len(rules.levels))}
-@(export)
-boosterFor :: proc "c" (size: u32) -> u32 {
-	context = runtime.default_context()
-	return u32(rules.booster_for(int(size)))
-}
-@(export)
-create :: proc "c" (level, seed: u32) {
-	context = runtime.default_context()
-	s := rules.create(&rules.levels[level - 1], seed)
-	save(&s)
-}
-@(export)
-group :: proc "c" (index: u32) -> u32 {
-	context = runtime.default_context()
-	s := load()
-	found := rules.group_at(&s, int(index))
-	for cell, i in found.cells do out[i] = u32(cell)
-	return u32(len(found.cells))
-}
-@(export)
-canTap :: proc "c" (index: u32) -> bool {
-	context = runtime.default_context()
-	s := load()
-	return rules.can_tap(&s, int(index))
-}
-@(export)
-play :: proc "c" (index: u32) -> u32 {
-	context = runtime.default_context()
-	s := load()
-	clear(&events)
-	if !rules.play(&s, int(index), &events) do return 0
-	save(&s)
-	for e, i in events do copy(out[4 * i:], []u32{u32(e.kind), e.a, e.b, e.c})
-	return u32(4 * len(events))
-}
-
-// Takes `length` characters from `out`, one per number. Runs the replay onto the board, then writes the code
-// again from what was read. Returns its length, or 0 for a bad code or an impossible move.
-@(export)
-replay :: proc "c" (length: u32) -> u32 {
-	context = runtime.default_context()
-	text: [1024]u8
-	for i in 0 ..< length do text[i] = u8(out[i])
-	r, ok := rules.decode(string(text[:length]))
-	if !ok do return 0
-	s := rules.run(&r) or_else {}
-	if s.width == 0 do return 0
-	save(&s)
-	code := rules.encode(&r)
-	for ch, i in code do out[i] = u32(ch)
-	return u32(len(code))
+	rules.load_levels(LEVELS)
+	rest := RECORDED
+	for number in 0 ..< game_count() {
+		for len(rest) > 0 && rest[0] <= ' ' do rest = rest[1:]
+		if len(rest) < 8 do return i32(number)
+		recorded, ok := rules.parse_number(rest[:8], 16)
+		if !ok || play_game(number) != recorded do return i32(number)
+		rest = rest[8:]
+	}
+	return -1 if len(rules.trim(rest)) == 0 else i32(game_count())
 }

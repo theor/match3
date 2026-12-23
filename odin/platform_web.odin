@@ -10,6 +10,8 @@ foreign env {
 	web_seed :: proc() -> u32 ---
 	web_calm :: proc() -> bool ---
 	web_words :: proc(buffer: [^]u8, size: c.int) -> c.int ---
+	web_ask :: proc(buffer: [^]u8, size: c.int) -> c.int ---
+	web_address :: proc(buffer: [^]u8, size: c.int) -> c.int ---
 	web_load :: proc(buffer: [^]u8, size: c.int) -> c.int ---
 	web_store :: proc(text: [^]u8, length: c.int) ---
 }
@@ -22,6 +24,14 @@ platform_calm :: proc() -> bool {
 }
 platform_words :: proc(buffer: []u8) -> string {
 	return string(buffer[:web_words(raw_data(buffer), c.int(len(buffer)))])
+}
+platform_ask :: proc(buffer: []u8) -> (text: string, ok: bool) {
+	n := web_ask(raw_data(buffer), c.int(len(buffer)))
+	if n < 0 do return
+	return string(buffer[:n]), true
+}
+platform_address :: proc(buffer: []u8) -> string {
+	return string(buffer[:web_address(raw_data(buffer), c.int(len(buffer)))])
 }
 platform_load :: proc(buffer: []u8) -> string {
 	return string(buffer[:web_load(raw_data(buffer), c.int(len(buffer)))])

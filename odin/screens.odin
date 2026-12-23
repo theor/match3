@@ -7,9 +7,7 @@ import "core:math"
 import "rules"
 import sapp "sokol-odin/sokol/app"
 
-@(private = "file")
 INK :: 0x3b2a63
-@(private = "file")
 PURPLE :: 0x7a45d6
 @(private = "file")
 GOLD_STAR :: 0xf2a100
@@ -48,14 +46,12 @@ cell_at :: proc(px, py: f32) -> (cell: int, ok: bool) {
 	return y * state.width + x, x >= 0 && y >= 0 && x < state.width && y < state.height
 }
 
-@(private = "file")
 at_point :: proc(x, y, z: f32) -> Place {
 	return scaled(moved(HERE, x * window.point, window.up / 2 - y * window.point, z), window.point, window.point, 1)
 }
 
 // ---------- Buttons ----------
 
-@(private = "file")
 Action :: struct {
 	kind:  enum u8 {
 		None,
@@ -67,7 +63,9 @@ Action :: struct {
 		Map,
 		Watch,
 		Copy,
+		Debug,
 	},
+	debug: Debug,
 	level: int,
 }
 
@@ -87,7 +85,6 @@ scroll: f32 // of the map, in points
 @(private = "file")
 fling: f32 // points per second
 
-@(private = "file")
 button :: proc(x, y, w, h: f32, action: Action) {
 	append(&buttons, type_of(buttons[0]){x, y, w, h, action})
 }
@@ -112,7 +109,7 @@ press :: proc(px, py: f32) {
 }
 
 drag :: proc(py: f32) {
-	if !pointer.down || screen != .Map do return
+	if !pointer.down || screen != .Map || debug_open do return
 	y := py / window.pixels
 	if abs(y - pointer.start) > 8 do pointer.dragged = true
 	if pointer.dragged {
@@ -147,6 +144,8 @@ release :: proc(px, py: f32) {
 		watch(current)
 	case .Copy:
 		copy_code()
+	case .Debug:
+		debug_do(action.debug, action.level)
 	}
 }
 
@@ -154,7 +153,15 @@ release :: proc(px, py: f32) {
 
 put_screen :: proc(dt: f32) {
 	clear(&buttons)
+	defer put_debug_opener()
 	put(.Sky, shape.sky, scaled(moved(HERE, 0, 0, -5), window.across, window.up, 1))
+	if debug_open {
+		if screen == .Map do put_map(dt)
+		else do put_board()
+		clear(&buttons) // only the debug menu's work
+		put_debug()
+		return
+	}
 	switch screen {
 	case .Map:
 		put_map(dt)
@@ -390,7 +397,7 @@ put_map :: proc(dt: f32) {
 			s := 60 * window.point
 			put_animal(i % 5, scaled(moved(HERE, x * window.point, window.up / 2 - (y - r - 24 - hop) * window.point, -1.5), s, s, s))
 		}
-		if !locked do button(x, y, 2 * r, 2 * r, {.Level, level})
+		if !locked do button(x, y, 2 * r, 2 * r, {kind = .Level, level = level})
 	}
 
 	put(.Free, shape.square, scaled(at_point(0, TOP / 2, 3), window.w, TOP, 1), linear(0x8fd3f4))
@@ -407,5 +414,5 @@ put_map :: proc(dt: f32) {
 	rounded(.Free, at_point(0, y, 3), 240, 60, 30, WHITE)
 	rounded(.Free, at_point(0, y, 3.1), 232, 52, 26, PURPLE)
 	text(.Free, at_point(0, y, 3.2), join("continue level " if unfinished.level > 0 else "play level ", main), 14, WHITE)
-	button(0, y, 240, 60, {.Level, main})
+	button(0, y, 240, 60, {kind = .Level, level = main})
 }
