@@ -27,16 +27,20 @@ function run(command, args) {
   if (status !== 0) process.exit(status ?? 1)
 }
 
-const [task, ...args] = process.argv.slice(2)
-if (task === 'build') {
+function build() {
   const zig = findZig()
   run(zig, ['test', 'bot.zig', '-O', 'ReleaseSafe'])
   run(zig, ['build-exe', 'wasm.zig', '-target', 'wasm32-freestanding', '-O', 'ReleaseSmall', '-fstrip', '-fno-entry', '-rdynamic', '-femit-bin=../src/engine.wasm'])
   console.log(`src/engine.wasm: ${(statSync(join(engine, '../src/engine.wasm')).size / 1024).toFixed(1)} kB`)
-} else if (task === 'balance') {
+}
+
+const [task, ...args] = process.argv.slice(2)
+if (task === 'build') build()
+else if (task === 'balance') {
   mkdirSync(join(engine, 'out'), { recursive: true })
   run(findZig(), ['build-exe', 'balance.zig', '-O', 'ReleaseFast', `-femit-bin=out/balance${exe}`])
   run(join(engine, 'out', `balance${exe}`), args)
+  if (args.includes('--apply')) build() // the game has to get the new limits too
 } else {
   console.error('Use: node engine/run.mjs build | balance')
   process.exit(1)
