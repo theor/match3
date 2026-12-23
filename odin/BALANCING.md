@@ -50,6 +50,8 @@ Measured on 2026-12-23, also with the Zig version: `--target 87-75 --games 1000 
 | 17 Frozen lake | 21 | 92.5% | 76.1% | 18 | 82.4% |
 | 18 Snowflake | 16 | 88.9% | 75.0% | 14 | 75.4% |
 
+Heart has changed since: it now has two chicks instead of 25 cats, and 20 moves, so its row no longer applies.
+
 **Why not applied:** the current limits were set for the same 87 to 75% slope, but with the weaker planner. The mcts bot probably plays better than most people, so these limits could feel unfair. Playtest with real people first, then choose.
 
 ## Before changing a limit
