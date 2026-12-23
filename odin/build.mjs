@@ -6,6 +6,7 @@
 // node odin/build.mjs test       compares the rules with recorded games, and plays whole games without a window, and the bots
 // node odin/build.mjs record     records those games again, after changing a rule on purpose
 // node odin/build.mjs balance    measures how hard the levels are, see BALANCING.md
+// node odin/build.mjs score      scores what might make the levels fun, see LEVEL-DESIGN.md
 // node odin/build.mjs shader     translates shader.glsl again, with sokol-shdc from SHDC or ~/sokol-tools
 // Odin and Emscripten are found through ODIN and EMSDK, or in the home folder; git through GIT or the PATH.
 
@@ -151,13 +152,14 @@ async function test() {
   if (windows) buildWindowsLibraries()
   // One at a time, because the tests share the board.
   odin(['-o:speed', '-define:ODIN_TEST_THREADS=1', `-out:${join(out, 'test.exe')}`], 'test')
-  for (const folder of ['bots', 'balance']) odin(['-o:speed', `-out:${join(out, `test-${folder}.exe`)}`], 'test', folder)
+  for (const folder of ['bots', 'balance', 'design']) odin(['-o:speed', `-out:${join(out, `test-${folder}.exe`)}`], 'test', folder)
 }
 
-function balance(args) {
-  const exe = join(out, windows ? 'balance.exe' : 'balance')
-  odin(['-o:speed', '-microarch:native', '-no-bounds-check', `-out:${exe}`], 'build', 'balance')
-  run(exe, args)
+/** Builds one of the tools that let bots play, and runs it where the user is, so that it finds their files. */
+function measure(folder, args) {
+  const exe = join(out, windows ? `${folder}.exe` : folder)
+  odin(['-o:speed', '-microarch:native', '-no-bounds-check', `-out:${exe}`], 'build', folder)
+  run(exe, args, folder === 'design' ? process.cwd() : here)
 }
 
 function translateShader() {
@@ -166,10 +168,11 @@ function translateShader() {
 }
 
 const [task, ...words] = process.argv.slice(2)
-if (!['run', 'desktop', 'web', 'serve', 'test', 'record', 'balance', 'shader'].includes(task)) fail('Use: node odin/build.mjs run | desktop | web | serve | test | record | balance | shader')
+if (!['run', 'desktop', 'web', 'serve', 'test', 'record', 'balance', 'score', 'shader'].includes(task)) fail('Use: node odin/build.mjs run | desktop | web | serve | test | record | balance | score | shader')
 mkdirSync(out, { recursive: true })
-if (!['balance', 'record'].includes(task)) fetchSokol()
-if (task === 'balance') balance(words)
+if (!['balance', 'score', 'record'].includes(task)) fetchSokol()
+if (task === 'balance') measure('balance', words)
+else if (task === 'score') measure('design', words)
 else if (task === 'record') check(['record'])
 else if (task === 'web') buildWeb()
 else if (task === 'serve') serve(words[0])

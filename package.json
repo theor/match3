@@ -9,6 +9,7 @@
     "desktop": "node odin/build.mjs run",
     "test": "node odin/build.mjs test",
     "balance": "node odin/build.mjs balance",
+    "score": "node odin/build.mjs score",
     "old": "vite --host",
     "old:test": "tsc --noEmit && vitest run"
   },

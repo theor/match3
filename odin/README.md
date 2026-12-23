@@ -9,6 +9,7 @@ npm run build                only build it, in odin/out/web
 npm run desktop              build the Windows program and play
 npm test                     see Tests
 npm run balance              see BALANCING.md
+npm run score                see LEVEL-DESIGN.md
 ```
 
 `npm run desktop` can open something else than the level map:
@@ -38,6 +39,7 @@ Esc pauses. After opening a chosen level, R starts over, left and right change t
 | `debug.odin` | The debug menu |
 | `progress.odin` | Stars and the unfinished board |
 | `bots/`, `balance/` | Players that measure how hard the levels are |
+| `design/` | Scores what might make the levels fun |
 | `platform_*.odin`, `web/` | What differs between Windows and the browser |
 
 `shader.odin` is made from `shader.glsl` by [sokol-shdc](https://github.com/floooh/sokol-tools-bin). After a change, put
