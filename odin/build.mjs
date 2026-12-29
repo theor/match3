@@ -99,7 +99,7 @@ function buildWeb() {
     ? join(pythons, readdirSync(pythons).sort().at(-1), windows ? 'python.exe' : 'bin/python3')
     : 'python3'
   process.env.EM_CONFIG = join(emsdk, '.emscripten')
-  process.env.EMSDK_PYTHON = python // for the tools that Emscripten starts itself
+  if (python !== 'python3') process.env.EMSDK_PYTHON = python // for the tools that Emscripten starts itself. It has to be a full path.
   run(python, [
     join(emsdk, 'upstream/emscripten/emcc.py'),
     object,

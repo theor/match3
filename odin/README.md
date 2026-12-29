@@ -22,6 +22,8 @@ npm run desktop debug        with the debug menu, see below
 It needs Odin, plus Microsoft's C++ build tools for Windows or [Emscripten](https://emscripten.org) for the web.
 [build.mjs](build.mjs) does all the work, and says where it looks for them. The first build downloads sokol.
 
+Every push to `master` also builds the web page and puts it on GitHub Pages, see [pages.yml](../.github/workflows/pages.yml).
+
 Esc pauses. After opening a chosen level, R starts over, left and right change the level, and S is slow motion.
 
 ## Files
