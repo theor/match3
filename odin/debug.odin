@@ -355,7 +355,7 @@ put_scenarios :: proc() {
 				childGap = 2,
 				padding = clay.PaddingAll(4),
 			},
-			clip = {vertical = true},
+			clip = {vertical = true, childOffset = clay.GetScrollOffset()},
 			backgroundColor = clay_color(0xf6f1ff),
 			cornerRadius = clay.CornerRadiusAll(round),
 		}) {
@@ -390,7 +390,7 @@ put_scenarios :: proc() {
 					if clay.UI(clay.ID("play", u32(i + 1)))({
 						layout = {
 							sizing = {width = clay.SizingFit({}), height = clay.SizingFit({})},
-							padding = clay.PaddingAll(10),
+							padding = clay.PaddingAll(u16(10 * window.pixels)),
 							childAlignment = {x = .Center, y = .Center},
 						},
 						backgroundColor = clay_color(0xe9defc),
@@ -412,6 +412,7 @@ put_scenarios :: proc() {
 }
 
 // The list's buttons are clay elements: a tap over one, without a drag, plays it.
+// The tap's coordinates are in clay's pixels already, the space its boxes use.
 scenarios_release :: proc(x, y: f32) {
 	for i in 0 ..< scenario_count {
 		watch := clay.GetElementData(clay.ID("watch", u32(i + 1)))
