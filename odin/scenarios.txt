@@ -243,3 +243,15 @@ seed 71
 tap 2,3
 expect playing
 expect hash ddea34e9
+
+scenario dynamite shakes crates one step past its blast: 3 animals, 20 moves, cat 12
+seed 5
+#..#..
+...#..
+......
+.#.T.#
+...#..
+...#..
+tap 3,2
+expect playing
+expect hash df00e70d

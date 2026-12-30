@@ -13,6 +13,8 @@
 //
 // Where each one comes from:
 //   blowtorch, dynamite                     a group of 5 that touches ice or crates
+//                                           dynamite blasts 3x3 and breaks crates
+//                                           one step further out
 //   hourglass                               a group of 12 or more
 //   gift, egg                               cells marked & and + in a level's drawing
 //   storm, big_bang, finale, black_hole     what touching boosters merge into

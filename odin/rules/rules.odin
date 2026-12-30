@@ -731,6 +731,14 @@ go_off :: proc(f: ^Firing) {
 			blowtorch(f, x, y, b.tick)
 		case .Dynamite:
 			blast_square(f, x, y, 1, b.tick)
+			// The shockwave breaks crates one step further out than the blast.
+			for yy in max(0, y - 2) ..< min(f.s.height, y + 3) {
+				for xx in max(0, x - 2) ..< min(f.s.width, x + 3) {
+					if max(abs(xx - x), abs(yy - y)) == 2 && f.s.cells[yy*f.s.width + xx].kind == .Crate {
+						hit(f, yy*f.s.width + xx, b.tick + 2)
+					}
+				}
+			}
 		case .Boomerang:
 			boomerang(f, b.index, b.tick)
 		case .Tornado:
