@@ -206,10 +206,10 @@ function watchSources(onChange) {
     }
     if (last !== '' && signature !== last) {
       clearTimeout(timer)
-      timer = setTimeout(onChange, 400)
+      timer = setTimeout(onChange, 120)
     }
     last = signature
-  }, 700)
+  }, 200)
 }
 
 /** The sokol dylib, once: the host and the game library share the one copy of its state. */
@@ -244,11 +244,14 @@ function watchHot(words) {
 	let n = 0
 	const rebuild = () => {
 		console.log('building…')
+		const t0 = Date.now()
 		lastRunOk = true
 		n++
 		const dll = join(hot, `game-${n}.dylib`)
 		try {
-			odin(['-define:SOKOL_DLL=true', '-build-mode:dll', '-o:speed', `-out:${dll}`], 'build', 'hotlib')
+			// minimal, not speed: the loop cares about the swap landing now, and
+			// the shipping builds stay optimized.
+			odin(['-define:SOKOL_DLL=true', '-build-mode:dll', '-o:minimal', `-out:${dll}`], 'build', 'hotlib')
 		} catch (error) {
 			console.error(error.message)
 			return
@@ -262,7 +265,7 @@ function watchHot(words) {
 			const m = /^game-(\d+)\.dylib$/.exec(f)
 			if (m && Number(m[1]) <= n - 2) rmSync(join(hot, f))
 		}
-		console.log(`built ${dll}`)
+		console.log(`built ${dll} in ${((Date.now() - t0) / 1000).toFixed(1)}s`)
 	}
 	rebuild()
 	devLoop = true // from here, a save that does not compile yet waits for the next one

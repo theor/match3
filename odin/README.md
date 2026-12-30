@@ -115,7 +115,9 @@ text, so it works on phones too. The list of scenarios is laid out with [clay](h
 
 `npm run watch-hot` builds the game as a shared library and runs a thin host (`odin/host`) that
 owns the window: a change rebuilds the library and swaps it in the running window, carrying the
-board and the menu state across, so UI changes show without a restart. The sokol parts are built
+board and the menu state across, so UI changes show without a restart. The dev build compiles with
+`-o:minimal` so the swap lands in a fraction of a second; the shipping builds stay `-o:speed`. The
+sokol parts are built
 once as their own dylib, which the host and the library share, so the one copy holds the window
 state. Set up for the Mac for now; the web cannot do it, because a wasm module cannot swap itself.
 

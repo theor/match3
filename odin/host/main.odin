@@ -13,6 +13,7 @@ import "core:c"
 import "core:dynlib"
 import "core:fmt"
 import "core:os"
+import "core:time"
 import sapp "../sokol-odin/sokol/app"
 import slog "../sokol-odin/sokol/log"
 
@@ -37,6 +38,7 @@ dir: string = "out/hot"
 // first, then the old library goes.
 reload :: proc(n: int) -> bool {
 	context = runtime.default_context()
+	t0 := time.tick_now()
 	name: [512]u8
 	path := fmt.bprintf(name[:], "%s/game-%d.dylib", dir, n)
 
@@ -56,7 +58,8 @@ reload :: proc(n: int) -> bool {
 	}
 	game = next
 	build = n
-	fmt.println("host: hot reload, build", n)
+	ms := f64(time.tick_diff(t0, time.tick_now())) / 1e6
+	fmt.printf("host: hot reload, build %d in %.0f ms\n", n, ms)
 	return true
 }
 
