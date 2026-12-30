@@ -460,6 +460,14 @@ the_keyboard_shortcuts_work :: proc(t: ^testing.T) {
 	testing.expect_value(t, screen, Screen.Paused)
 	key(sapp.Keycode.ESCAPE)
 	testing.expect_value(t, screen, Screen.Playing)
+
+	// The map has no board, but the list is a key away from there too.
+	screen = .Map
+	key(sapp.Keycode.S)
+	testing.expect(t, debug_open && debug_scenarios, "S did not open the list from the map")
+	debug_do(.Toggle, 0)
+	testing.expect(t, !debug_open)
+	screen = .Playing
 }
 
 // Restarting runs the scenario again, not the placeholder level behind it.

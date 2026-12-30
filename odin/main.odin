@@ -457,7 +457,12 @@ key :: proc(code: sapp.Keycode) {
 			screen = .Playing
 		}
 	}
-	if screen == .Map do return
+	if screen == .Map {
+		// The map has no board to restart or step through, but the scenario list
+		// is a key away from anywhere on the desktop.
+		if code == .S && platform_keys() do open_scenarios()
+		return
+	}
 	// On the desktop the shortcuts are always there; the browser keeps them for a
 	// chosen level, as before.
 	if !platform_keys() && !trying do return
