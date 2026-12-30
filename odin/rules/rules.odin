@@ -592,8 +592,8 @@ blast_column :: proc(f: ^Firing, x, y, tick: int) {
 }
 
 @(private)
-blast_square :: proc(f: ^Firing, x, y, radius, tick: int) {
-	emit(f.log, .Blast, u32(Kind.Bomb), y * f.s.width + x, tick)
+blast_square :: proc(f: ^Firing, x, y, radius, tick: int, kind: Kind = .Bomb) {
+	emit(f.log, .Blast, u32(kind), y * f.s.width + x, tick)
 	for yy in max(0, y - radius) ..< min(f.s.height, y + radius + 1) {
 		for xx in max(0, x - radius) ..< min(f.s.width, x + radius + 1) {
 			hit(f, yy * f.s.width + xx, tick + max(abs(xx - x), abs(yy - y)))
@@ -730,7 +730,7 @@ go_off :: proc(f: ^Firing) {
 		case .Blowtorch:
 			blowtorch(f, x, y, b.tick)
 		case .Dynamite:
-			blast_square(f, x, y, 1, b.tick)
+			blast_square(f, x, y, 1, b.tick, .Dynamite)
 			// The shockwave breaks crates one step further out than the blast.
 			for yy in max(0, y - 2) ..< min(f.s.height, y + 3) {
 				for xx in max(0, x - 2) ..< min(f.s.width, x + 3) {

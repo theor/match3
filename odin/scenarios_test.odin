@@ -80,6 +80,76 @@ scenarios_watch_and_pass :: proc(t: ^testing.T) {
 	}
 }
 
+// Every scenario must show the booster its name promises: the taps' log has to
+// carry that booster's event. A scenario whose name promises X but whose taps
+// never fire X is testing something else.
+@(test)
+scenarios_show_what_they_name :: proc(t: ^testing.T) {
+	defer rules.no_flags()
+	rules.enable_all()
+	scenarios, n := parse_scenarios(SCENARIOS)
+	for i in 0 ..< n {
+		sc := &scenarios[i]
+		s := setup(sc)
+		log: rules.Log
+		for j in 0 ..< sc.n_taps do testing.expectf(t, rules.play(&s, sc.taps[j], &log), "scenario %s: tap %d did not play", sc.name, j + 1)
+		ok, what := shows_booster(&log, sc.name)
+		testing.expectf(t, ok, "scenario %s never showed it: %s", sc.name, what)
+	}
+}
+
+// What a scenario's name promises, and whether the log carries it. The merge
+// scenarios show their numbers: a storm is more than three rockets firing alone,
+// and the big ones clear most of a board a bomb could never reach.
+contains :: proc(haystack, needle: string) -> bool {
+	for i in 0 ..< len(haystack) - len(needle) + 1 {
+		if haystack[i:i + len(needle)] == needle do return true
+	}
+	return false
+}
+
+shows_booster :: proc(log: ^rules.Log, name: string) -> (ok: bool, what: string) {
+	wanted: rules.Kind = .None
+	if contains(name, "blowtorch") do wanted = .Blowtorch
+	else if contains(name, "dynamite") do wanted = .Dynamite
+	else if contains(name, "boomerang") do wanted = .Boomerang
+	else if contains(name, "tornado") do wanted = .Tornado
+	else if contains(name, "paintbrush") do wanted = .Paintbrush
+	else if contains(name, "rain cloud") do wanted = .RainCloud
+	else if contains(name, "bee swarm") do wanted = .BeeSwarm
+	else if contains(name, "meteor shower") do wanted = .MeteorShower
+	else if contains(name, "genie") do wanted = .Genie
+	else if contains(name, "parade") do wanted = .Parade
+	saw_blast, moves, rewound, cleared, rockets := false, 0, 0, 0, 0
+	booster_touched, chick_hatched := false, false
+	for e in log^ {
+		#partial switch e.kind {
+		case .Cleared: cleared += 1
+		case .Blast:
+			kind := rules.Kind(e.a)
+			if kind == .Rocket_H || kind == .Rocket_V do rockets += 1
+			if wanted != .None && kind == wanted do saw_blast = true
+		case .Moves_Given: moves += 1
+		case .Rewound: rewound += 1
+		case .Transformed:
+			tile := transmute(rules.Tile)(e.b)
+			kind := tile.kind
+			if kind > rules.Kind.Chick do booster_touched = true
+			if kind == rules.Kind.Chick do chick_hatched = true
+		}
+	}
+	if contains(name, "hourglass") do return moves > 0, "moves given back"
+	if contains(name, "gift") do return booster_touched, "a gift turning into a booster"
+	if contains(name, "egg") do return chick_hatched, "an egg hatching a chick"
+	if contains(name, "rewind") do return rewound > 0, "a board put back"
+	if contains(name, "storm") do return rockets >= 4, "at least four rocket blasts"
+	if contains(name, "big bang") do return cleared >= 30, "a bomb-sized clear of thirty cells"
+	if contains(name, "finale") do return cleared >= 30, "a finale clearing thirty cells"
+	if contains(name, "black hole") do return cleared >= 30, "a black hole clearing thirty cells"
+	if wanted != .None do return saw_blast, "a blast of the booster the name promises"
+	return false, "the name promises no booster this audit knows"
+}
+
 // Practice puts a scenario's boosters on the current level, with room to play
 // and no progress kept.
 @(test)
