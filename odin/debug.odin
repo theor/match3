@@ -288,6 +288,25 @@ put_debug_opener :: proc() {
 	button(-160, 8, 70, 24, {kind = .Debug, debug = .Toggle})
 }
 
+// The name, shortened with "..." until it fits the room the play button leaves,
+// so a long name never pushes play out of the list.
+@(private = "file")
+ellipsize :: proc(name: string, budget: f32) -> string {
+	out: [dynamic; 128]u8
+	if text_width(name, 9) * window.pixels <= budget {
+		append(&out, name)
+		return strings.clone(string(out[:]))
+	}
+	n := len(name)
+	for n > 0 {
+		n -= 1
+		if text_width(name[:n], 9)*window.pixels + text_width("...", 9)*window.pixels <= budget do break
+	}
+	append(&out, name[:n])
+	append(&out, "...")
+	return strings.clone(string(out[:]))
+}
+
 // The list of scenarios: one clickable row each, in the order of scenarios.txt.
 // clay lays the rows out, scrolls the list and cuts it to its window; a tap on a
 // row watches the scenario's taps, and play starts the current level with the
@@ -306,6 +325,9 @@ put_scenarios :: proc() {
 	}
 	row := 34 * window.pixels
 	round := 10 * window.pixels
+	// The play button and the gaps around it, so the name knows its room.
+	play_w := text_width("play", 9) * window.pixels + 20
+	budget := area.width - 8 - play_w - 6 - 20 * window.pixels
 	clay_begin(window.w * window.pixels, window.h * window.pixels, 1.0 / 60)
 	if clay.UI(clay.ID("list-root"))({
 		layout = {
@@ -346,7 +368,7 @@ put_scenarios :: proc() {
 						backgroundColor = clay_color(PURPLE if on else 0xe9defc),
 						cornerRadius = clay.CornerRadiusAll(round),
 					}) {
-						clay.Text(scenario_labels[i], clay.TextElementConfig{
+						clay.Text(ellipsize(scenario_labels[i], budget), clay.TextElementConfig{
 							textColor     = clay_color(WHITE if on else 0x5a2fb0),
 							fontSize      = 9,
 							lineHeight    = 12,
