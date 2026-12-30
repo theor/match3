@@ -5,6 +5,8 @@ package game
 //   node odin/build.mjs run
 
 import "base:runtime"
+import "core:c"
+import "core:os"
 import "core:strings"
 import "rules"
 import sapp "sokol-odin/sokol/app"
@@ -63,10 +65,10 @@ start_game :: proc "c" () {
 	context = runtime.default_context()
 	sapp.run(
 		{
-			init_cb = init,
-			frame_cb = frame,
-			event_cb = event,
-			cleanup_cb = cleanup,
+			init_cb = game_init,
+			frame_cb = game_frame,
+			event_cb = game_event,
+			cleanup_cb = game_cleanup,
 			width = 520,
 			height = 840,
 			sample_count = 4,
@@ -79,8 +81,9 @@ start_game :: proc "c" () {
 	)
 }
 
-@(private = "file")
-init :: proc "c" () {
+// The host in host/ loads the game as a library and calls these by name.
+@(export)
+game_init :: proc "c" () {
 	context = runtime.default_context()
 	sg.setup({environment = sglue.environment(), logger = {func = slog.func}})
 	rules.load_levels()
@@ -98,7 +101,10 @@ init :: proc "c" () {
 	progress = read_save(platform_load(buffer[:]))
 
 	// A replay code, or a level and maybe a seed, opens that board. Anything else opens the map.
-	words := rules.trim(platform_words(buffer[:]))
+	// The words can also arrive in the environment, for the hot-reload host, whose
+	// library has no args of its own.
+	words := rules.trim(os.get_env(buffer[:], "ANIMAL_BLAST_WORDS"))
+	if len(words) == 0 do words = rules.trim(platform_words(buffer[:]))
 	if len(words) >= 5 && words[:5] == "debug" {
 		debugging = true
 		words = words[5:]
@@ -115,8 +121,8 @@ init :: proc "c" () {
 	show_map()
 }
 
-@(private = "file")
-cleanup :: proc "c" () {
+@(export)
+game_cleanup :: proc "c" () {
 	context = runtime.default_context()
 	sg.shutdown()
 }
@@ -153,6 +159,54 @@ resume :: proc(r: rules.Replay, counting := true) {
 	open(r.level, r.seed, state)
 	current = r
 	counts = counting
+}
+
+// The board in flight and the menu's state, as bytes, so a hot reload can carry
+// them across: a u32 length, a u32 of flags, then the replay code. The host holds
+// the bytes while the old library goes and the new one comes.
+@(export)
+game_export_state :: proc "c" (buf: [^]u8, size: c.int) -> c.int {
+	context = runtime.default_context()
+	code := rules.encode(&current)
+	flags := u32(0)
+	if counts do flags |= 1
+	if debugging do flags |= 2
+	if debug_open do flags |= 4
+	if debug_scenarios do flags |= 8
+	if 8 + len(code) > int(size) do return -1
+	buf[0] = u8(len(code))
+	buf[1] = u8(len(code) >> 8)
+	buf[2] = u8(len(code) >> 16)
+	buf[3] = u8(len(code) >> 24)
+	buf[4] = u8(flags)
+	buf[5] = u8(flags >> 8)
+	buf[6] = u8(flags >> 16)
+	buf[7] = u8(flags >> 24)
+	for i in 0 ..< len(code) do buf[8 + i] = code[i]
+	return c.int(8 + len(code))
+}
+
+@(export)
+game_import_state :: proc "c" (buf: [^]u8, size: c.int) -> bool {
+	context = runtime.default_context()
+	if size < 8 do return false
+	n := int(buf[0]) | int(buf[1]) << 8 | int(buf[2]) << 16 | int(buf[3]) << 24
+	flags := u32(buf[4]) | u32(buf[5]) << 8 | u32(buf[6]) << 16 | u32(buf[7]) << 24
+	if 8 + n > int(size) do return false
+	counts = flags & 1 != 0
+	debugging = flags & 2 != 0
+	debug_open = flags & 4 != 0
+	debug_scenarios = flags & 8 != 0
+	if debug_scenarios do fill_scenario_labels()
+	code: [dynamic; 1024]u8
+	if n > len(code) do return true // too long to carry; the flags still stand
+	for i in 0 ..< n do code[i] = buf[8 + i]
+	r, ok := rules.decode(string(code[:n]))
+	if !ok do return true // the flags carried; the board stays as init left it
+	_, ok = rules.run(&r)
+	if !ok do return true
+	resume(r, counts)
+	return true
 }
 
 @(private = "file")
@@ -275,8 +329,8 @@ saved_game :: proc() -> (r: rules.Replay, ok: bool) {
 
 // ---------- Each frame ----------
 
-@(private = "file")
-frame :: proc "c" () {
+@(export)
+game_frame :: proc "c" () {
 	context = runtime.default_context()
 	dt := min(f32(sapp.frame_duration()), 0.05) // no jump after the window was hidden
 	now += f64(dt)
@@ -323,8 +377,8 @@ advance :: proc(dt: f32) {
 
 // ---------- Input ----------
 
-@(private = "file")
-event :: proc "c" (e: ^sapp.Event) {
+@(export)
+game_event :: proc "c" (e: ^sapp.Event) {
 	context = runtime.default_context()
 	#partial switch e.type {
 	case .MOUSE_DOWN:

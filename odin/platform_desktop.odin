@@ -10,6 +10,8 @@ platform_seed :: proc() -> u32 {
 
 // What the player opened the game with: a replay code, or a level and maybe a seed.
 platform_words :: proc(buffer: []u8) -> string {
+	// A library loaded into another program has no args of its own.
+	if len(os.args) < 2 do return ""
 	n := 0
 	for word in os.args[1:] {
 		if n + len(word) + 1 > len(buffer) do break

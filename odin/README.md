@@ -10,6 +10,8 @@ npm run desktop              build the Windows program and play
 npm run watch                the dev loop: a change rebuilds and relaunches the desktop game.
                              `npm run watch -- debug` opens it with the debug menu
 npm run watch-web            the dev loop for the web: a change rebuilds and refreshes open pages
+npm run watch-hot            the hot-reload loop for the desktop: a change swaps the game library
+                             in the running window. `npm run watch-hot -- debug` opens the menu
 npm test                     see Tests
 npm run balance              see BALANCING.md
 npm run score                see LEVEL-DESIGN.md
@@ -106,6 +108,14 @@ text, so it works on phones too. The list of scenarios is laid out with [clay](h
 - **Feel:** a tap while tiles still fall is played as soon as they land, blasts shake the board (and the phone), and moves left over
   after a win become rockets. That last part is only a show: it changes neither the stars nor the replay code. People who asked their
   system for less motion don't get the shaking, rockets or confetti.
+
+## Hot reload on the desktop
+
+`npm run watch-hot` builds the game as a shared library and runs a thin host (`odin/host`) that
+owns the window: a change rebuilds the library and swaps it in the running window, carrying the
+board and the menu state across, so UI changes show without a restart. The sokol parts are built
+once as their own dylib, which the host and the library share, so the one copy holds the window
+state. Set up for the Mac for now; the web cannot do it, because a wasm module cannot swap itself.
 
 ## Mac
 

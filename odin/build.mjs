@@ -7,6 +7,9 @@
 //                                Also: the words to launch it with, as for run
 // node odin/build.mjs watch-web  serves the web version, then rebuilds and refreshes pages on change.
 //                                Also: serve PORT
+// node odin/build.mjs watch-hot  the hot-reload loop for the desktop: the game builds as a library,
+//                                a host owns the window, and a change swaps the library in place.
+//                                Set up for the Mac for now.
 // node odin/build.mjs test       compares the rules with recorded games, and plays whole games without a window, and the bots
 // node odin/build.mjs record     records those games again, after changing a rule on purpose
 // node odin/build.mjs balance    measures how hard the levels are, see BALANCING.md
@@ -203,6 +206,67 @@ function watchSources(onChange) {
   }, 700)
 }
 
+/** The sokol dylib, once: the host and the game library share the one copy of its state. */
+function sokolDylib() {
+	if (process.platform !== 'darwin') fail('Hot reload is set up for the Mac for now.')
+	const dir = join(sokol, 'dylib')
+	const lib = join(dir, 'sokol_dylib_macos_arm64_metal_release.dylib')
+	if (existsSync(lib)) return
+	mkdirSync(dir, { recursive: true })
+	const obj = join(out, 'sokol.o')
+	const frameworks = ['Foundation', 'CoreGraphics', 'Cocoa', 'QuartzCore', 'CoreAudio', 'AudioToolbox', 'Metal', 'MetalKit'].flatMap((f) => ['-framework', f])
+	run('clang', ['-c', '-O2', '-x', 'objective-c', '-arch', 'arm64', '-DNDEBUG', '-DIMPL', '-DSOKOL_METAL', join(sokol, 'c/sokol.c'), '-o', obj], sokol)
+	// The install name is absolute: the host and the game library link against
+	// wherever the dylib lives, not against a path relative to someone's cwd.
+	run('clang', ['-dynamiclib', '-arch', 'arm64', ...frameworks, '-install_name', lib, '-o', lib, obj], sokol)
+	rmSync(obj)
+}
+
+/** The dev loop for the desktop: the game builds as a library, and a change swaps it in the running window. */
+function watchHot(words) {
+	sokolDylib()
+	const hot = join(out, 'hot')
+	mkdirSync(hot, { recursive: true })
+	const hostExe = join(out, 'hot-host')
+	const hostSrc = join(here, 'host/main.odin')
+	const sokolLib = join(sokol, 'dylib/sokol_dylib_macos_arm64_metal_release.dylib')
+	// The host records the sokol dylib's name when it links, so it rebuilds
+	// whenever the dylib or its own source moved.
+	const stale = !existsSync(hostExe) ||
+		statSync(hostExe).mtimeMs < Math.max(statSync(hostSrc).mtimeMs, statSync(sokolLib).mtimeMs)
+	if (stale) odin(['-define:SOKOL_DLL=true', '-o:speed', `-out:${hostExe}`], 'build', 'host')
+	let n = 0
+	const rebuild = () => {
+		console.log('building…')
+		n++
+		const dll = join(hot, `game-${n}.dylib`)
+		try {
+			odin(['-define:SOKOL_DLL=true', '-build-mode:dll', '-o:speed', `-out:${dll}`], 'build', 'hotlib')
+		} catch (error) {
+			console.error(error.message)
+			return
+		}
+		writeFileSync(join(hot, 'current'), String(n))
+		for (const f of readdirSync(hot)) {
+			const m = /^game-(\d+)\.dylib$/.exec(f)
+			if (m && Number(m[1]) <= n - 2) rmSync(join(hot, f))
+		}
+		console.log(`built ${dll}`)
+	}
+	rebuild()
+	const child = spawn(hostExe, [hot], {
+		stdio: 'inherit',
+		env: { ...process.env, ANIMAL_BLAST_WORDS: words.join(' ') },
+	})
+	child.on('exit', () => process.exit(0))
+	watchSources(rebuild)
+	process.on('SIGINT', () => {
+		child.kill()
+		process.exit(0)
+	})
+	console.log('watching the Odin sources: a change rebuilds the library and swaps it in')
+}
+
 /** Builds the desktop version the way this platform does, and says nothing else. */
 function desktopBuild() {
   if (windows) buildDesktop()
@@ -289,7 +353,7 @@ function translateShader() {
 }
 
 const [task, ...words] = process.argv.slice(2)
-if (!['run', 'desktop', 'web', 'serve', 'watch', 'watch-web', 'test', 'record', 'balance', 'score', 'shader', 'sheet'].includes(task)) fail('Use: node odin/build.mjs run | desktop | web | serve | watch | watch-web | test | record | balance | score | shader | sheet')
+if (!['run', 'desktop', 'web', 'serve', 'watch', 'watch-web', 'watch-hot', 'test', 'record', 'balance', 'score', 'shader', 'sheet'].includes(task)) fail('Use: node odin/build.mjs run | desktop | web | serve | watch | watch-web | watch-hot | test | record | balance | score | shader | sheet')
 mkdirSync(out, { recursive: true })
 if (!['balance', 'score', 'record'].includes(task)) {
 	fetchSokol()
@@ -302,6 +366,7 @@ else if (task === 'web') buildWeb()
 else if (task === 'serve') serve(words[0])
 else if (task === 'watch') watchDesktop(words)
 else if (task === 'watch-web') watchWeb(words[0])
+else if (task === 'watch-hot') watchHot(words)
 else if (task === 'test') await test()
 else if (task === 'shader') translateShader()
 else if (task === 'sheet') {
