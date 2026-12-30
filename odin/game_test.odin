@@ -424,12 +424,25 @@ the_scenario_list_lays_out :: proc(t: ^testing.T) {
 	put_debug()
 	testing.expect(t, clay_commands > 0, "the list made no commands")
 
-	clay_move_at(200, 200) // the wheel scrolls the container under the pointer
-	clay_scroll(-1)        // the wheel, downwards
+	clay_move_at(20, 20) // the pointer parked away from the list
+	clay_scroll(-1, 200, 200) // the wheel, downwards, over the list
 	for _ in 0 ..< 2 do put_debug()
 	data := clay.GetScrollContainerData(clay.ID("scenario-list"))
 	testing.expect(t, data.found, "the list is not a scroll container")
 	testing.expectf(t, data.scrollPosition^[1] < 0, "the list did not scroll: %f", data.scrollPosition^[1])
+	wheeled := data.scrollPosition^[1]
+
+	// A drag over the list scrolls it too, the way a touch screen would. Clay
+	// takes its origin on the first frame the pressed pointer is over the
+	// container, so the drag needs a frame of its own before it moves.
+	clay_down_at(200, 300)
+	put_debug()
+	clay_move_at(200, 280)
+	put_debug()
+	clay_move_at(200, 240)
+	put_debug()
+	clay_up(200, 240)
+	testing.expectf(t, clay.GetScrollContainerData(clay.ID("scenario-list")).scrollPosition^[1] != wheeled, "a drag did not move the list")
 
 	debugging, debug_open = false, false
 	debug_do(.Scenario_Back, 0)

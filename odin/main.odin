@@ -468,7 +468,7 @@ game_event :: proc "c" (e: ^sapp.Event) {
 			release(e.mouse_x, e.mouse_y)
 		}
 	case .MOUSE_SCROLL:
-		if debug_open do clay_scroll(e.scroll_y)
+		if debug_open do clay_scroll(e.scroll_y, e.mouse_x, e.mouse_y)
 		else if screen == .Map do scroll -= e.scroll_y * 40
 	case .TOUCHES_BEGAN:
 		if e.num_touches == 1 {

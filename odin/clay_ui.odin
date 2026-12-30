@@ -79,8 +79,12 @@ clay_cancel :: proc() {
 
 // The same gesture as the level map's wheel: a notch is forty of clay's pixels.
 // clay adds scrollDelta times ten, and its scroll position runs from zero at the
-// top into the negative, so the map's direction wants the wheel added, not subtracted.
-clay_scroll :: proc(dy: f32) {
+// top into the negative, so the map's direction wants the wheel added, not
+// subtracted. The wheel's own position goes with it: clay scrolls the container
+// under the pointer, and the pointer should be where the wheel is, not wherever
+// it was last left.
+clay_scroll :: proc(dy: f32, x: f32, y: f32) {
+	clay_move_at(x, y)
 	clay_wheel += dy * 4
 }
 
