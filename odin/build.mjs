@@ -77,7 +77,7 @@ function buildWindowsLibraries() {
 }
 
 function buildDesktop() {
-  if (!windows) fail("Only Windows is set up here. On a Mac or Linux, run the bindings' own build_clibs script first.")
+  if (!windows) fail(process.platform === 'darwin' ? 'Only Windows is set up here. On a Mac, run odin/build_mac.sh instead.' : "Only Windows is set up here. On a Mac or Linux, run the bindings' own build_clibs script first.")
   buildWindowsLibraries()
   const exe = join(out, 'animal-blast.exe')
   odin(['-o:speed', '-subsystem:windows', `-out:${exe}`])

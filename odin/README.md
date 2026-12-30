@@ -78,9 +78,21 @@ text, so it works on phones too.
   after a win become rockets. That last part is only a show: it changes neither the stars nor the replay code. People who asked their
   system for less motion don't get the shaking, rockets or confetti.
 
+## Mac
+
+`build.mjs` only builds sokol for Windows, but [build_mac.sh](build_mac.sh) does the Mac: it builds the sokol parts the
+game imports, with the Metal backend, then the game itself, into `out/animal-blast`.
+
+```
+sh build_mac.sh
+./out/animal-blast
+```
+
+It needs Odin, where `build.mjs` looks for it, and the Xcode command line tools. Libraries already built are kept;
+delete `sokol-odin` to build them again. The system's setting for less motion isn't read there yet.
+
 ## Not tried yet
 
 - **Real phones.** Touch has only been simulated.
 - **Browsers** other than Chromium ones, so not Safari or Firefox.
-- **Mac and Linux.** `build.mjs` only knows how to build sokol for Windows. The system's setting for less motion isn't
-  read there either.
+- **Linux.** Nothing here builds sokol for it yet, and the system's setting for less motion isn't read there either.
