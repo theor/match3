@@ -215,11 +215,14 @@ linear :: proc(hex: u32, alpha: f32 = 1) -> (out: Color) {
 
 // A rectangle with round corners, around the middle of `at`.
 rounded :: proc(layer: Layer, at: Place, w, h, r: f32, hex: u32) {
+	// A radius past half the smaller side would fold the corner discs through the
+	// middle and the shape turns into a bone; clamp it to a stadium instead.
+	rad := min(r, w / 2, h / 2)
 	color := linear(hex)
-	if w > 2 * r do put(layer, shape.square, scaled(at, w - 2 * r, h, 1), color)
-	if h > 2 * r do put(layer, shape.square, scaled(at, w, h - 2 * r, 1), color)
+	if w > 2 * rad do put(layer, shape.square, scaled(at, w - 2 * rad, h, 1), color)
+	if h > 2 * rad do put(layer, shape.square, scaled(at, w, h - 2 * rad, 1), color)
 	for x in SIDES do for y in SIDES {
-		put(layer, shape.disc, scaled(moved(at, x * (w / 2 - r), y * (h / 2 - r)), r, r, 1), color)
+		put(layer, shape.disc, scaled(moved(at, x * (w / 2 - rad), y * (h / 2 - rad)), rad, rad, 1), color)
 	}
 }
 
