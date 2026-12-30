@@ -4,6 +4,7 @@ package game
 // Nothing here edits a game in progress: every action starts, rebuilds or replays one, so replay codes stay true.
 
 import "core:math"
+import "core:strings"
 import "rules"
 import sapp "sokol-odin/sokol/app"
 
@@ -23,7 +24,10 @@ Debug :: enum u8 {
 	Load_Seed,
 	Watch,
 	Jump,
-	Scenario,
+	Scenarios,
+	Watch_Scenario,
+	Practice_Scenario,
+	Scenario_Back,
 	Clear,
 	Copy_Board,
 	Copy_Code,
@@ -44,6 +48,27 @@ field: [dynamic; 440]u8
 @(private = "file")
 message: string
 
+// The list of scenarios, when it is open instead of the menu.
+@(private = "file")
+debug_scenarios: bool
+@(private = "file")
+scenario_labels: [64]string // "N  name", built once; names point into scenarios.txt
+@(private = "file")
+scenario_count: int
+
+fill_scenario_labels :: proc() {
+	if scenario_count > 0 do return
+	scenarios, n := parse_scenarios(SCENARIOS)
+	scenario_count = n
+	for i in 0 ..< n {
+		out: [dynamic; 96]u8
+		rules.put_number(&out, u32(i + 1), 10)
+		append(&out, "  ")
+		append(&out, scenarios[i].name)
+		scenario_labels[i] = strings.clone(string(out[:]))
+	}
+}
+
 // ---------- What the buttons do ----------
 
 debug_do :: proc(what: Debug, n: int) {
@@ -53,6 +78,7 @@ debug_do :: proc(what: Debug, n: int) {
 	case .None:
 	case .Toggle:
 		debug_open = !debug_open
+		debug_scenarios = false
 	case .Previous:
 		debug_play((current.level + last - 2) % last + 1)
 	case .Next:
@@ -95,18 +121,27 @@ debug_do :: proc(what: Debug, n: int) {
 		if what == .Watch do watch(r)
 		else do resume(r, false)
 		debug_open = false
-	case .Scenario:
-		n, ok := rules.parse_number(string(field[:]), 10)
-		if !ok {
-			message = "a scenario is a number, as in scenarios.txt"
-			return
-		}
-		started, detail := watch_scenario(int(n))
+	case .Scenarios:
+		fill_scenario_labels()
+		debug_scenarios = true
+	case .Watch_Scenario:
+		started, detail := watch_scenario(n)
 		if !started {
 			message = detail
 			return
 		}
 		debug_open = false
+		debug_scenarios = false
+	case .Practice_Scenario:
+		started, detail := practice_scenario(n)
+		if !started {
+			message = detail
+			return
+		}
+		debug_open = false
+		debug_scenarios = false
+	case .Scenario_Back:
+		debug_scenarios = false
 	case .Clear:
 		clear(&field)
 	case .Copy_Board:
@@ -253,8 +288,28 @@ put_debug_opener :: proc() {
 	button(-160, 8, 70, 24, {kind = .Debug, debug = .Toggle})
 }
 
+// The list of scenarios: one clickable row each, in the order of scenarios.txt.
+// The row watches the scenario's taps; play starts the current level with the
+// scenario's boosters on it, to get a feel for them. The one played last is
+// marked, like the level in use is on the menu.
+@(private = "file")
+put_scenarios :: proc() {
+	cursor = {LEFT, 14}
+	choice("back", .Scenario_Back)
+	new_row(10)
+	for i in 0 ..< scenario_count {
+		choice(scenario_labels[i], .Watch_Scenario, i + 1, scenario == i + 1)
+		choice("play", .Practice_Scenario, i + 1)
+		new_row(2)
+	}
+}
+
 put_debug :: proc() {
 	put(.Veil, shape.square, scaled(moved(HERE, 0, 0, 9), window.across, window.up, 1), linear(0xfff9ee, 0.92))
+	if debug_scenarios {
+		put_scenarios()
+		return
+	}
 	cursor = {LEFT, 14}
 	choice("previous", .Previous)
 	choice("next", .Next)
@@ -282,7 +337,7 @@ put_debug :: proc() {
 	choice("load seed", .Load_Seed)
 	choice("watch", .Watch)
 	choice("jump to end", .Jump)
-	choice("play scenario", .Scenario)
+	choice("scenarios", .Scenarios)
 	choice("clear", .Clear)
 
 	new_row(16)

@@ -77,10 +77,11 @@ node odin/build.mjs balance --feature storm,egg    the balancer, or --feature al
 ```
 
 Each flag has a scenario in [scenarios.txt](scenarios.txt), which the tests run twice: through the rules alone, and
-through the animated board. The debug menu plays them on the real board too: type the scenario's number, then *play
-scenario*; when its taps are done it says whether the board ended the way the scenario says. A scenario is a board, a
-few taps, and the status and hash the taps must end at; the file explains its own drawing. After changing a rule on
-purpose, the hashes go stale: the test says which hash is now right.
+through the animated board. The debug menu plays them on the real board too: its *scenarios* button lists them — a row
+watches the scenario's taps and says whether the board ended the way the scenario says, and *play* starts the current
+level with that scenario's boosters on it, four times the moves and no progress kept, to get a feel for them. A
+scenario is a board, a few taps, and the status and hash the taps must end at; the file explains its own drawing.
+After changing a rule on purpose, the hashes go stale: the test says which hash is now right.
 
 ## Debug menu
 

@@ -79,3 +79,23 @@ scenarios_watch_and_pass :: proc(t: ^testing.T) {
 		if testing.failed(t) do return
 	}
 }
+
+// Practice puts a scenario's boosters on the current level, with room to play
+// and no progress kept.
+@(test)
+practice_puts_boosters_on :: proc(t: ^testing.T) {
+	defer {
+		rules.no_flags()
+		current = {}
+		counts = false
+	}
+	rules.load_levels()
+	current = rules.Replay{level = 3}
+	ok, detail := practice_scenario(7) // the tornado
+	testing.expectf(t, ok, "%s", detail)
+	found := false
+	for cell in state.cells do if cell.kind == .Tornado do found = true
+	testing.expect(t, found, "no tornado on the board")
+	testing.expect(t, state.moves_left == rules.levels[2].moves * 4, "not four times the moves")
+	testing.expect(t, !counts, "practice keeps progress")
+}

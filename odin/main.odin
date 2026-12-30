@@ -228,6 +228,30 @@ finish_scenario :: proc() {
 	scenario_ok, scenario_verdict = ok, strings.clone(string(out[:]))
 }
 
+// Starts a free-play session with a scenario's boosters, to get a feel for
+// them: the current level, every flag on, the scenario's boosters placed on
+// the board where the level can hold them, four times the moves, and no
+// progress kept.
+practice_scenario :: proc(n: int) -> (ok: bool, detail: string) {
+	scenarios, count := parse_scenarios(SCENARIOS)
+	if n < 1 || n > count do return false, scenario_range(count)
+	rules.enable_all()
+	sc := &scenarios[n - 1]
+	seed := platform_seed()
+	level := current.level
+	s := rules.create(&rules.levels[level - 1], seed)
+	s.moves_left *= 4 // room to experiment
+	for kind, i in sc.placed do if kind != .None {
+		if i < rules.count(&s) && s.cells[i].kind == .Animal {
+			s.cells[i].kind = kind
+			s.cells[i].frozen = false
+		}
+	}
+	open(level, seed, s)
+	counts = false
+	return true, ""
+}
+
 copy_code :: proc() {
 	code := rules.encode(&current)
 	append(&code, 0)
