@@ -7,7 +7,7 @@
     "dev": "node odin/build.mjs serve",
     "watch": "node odin/build.mjs watch",
     "watch-web": "node odin/build.mjs watch-web",
-    "watch-hot": "node odin/build.mjs watch-hot",
+    "watch-hot": "node odin/build.mjs watch-hot debug",
     "build": "node odin/build.mjs web",
     "desktop": "node odin/build.mjs run",
     "test": "node odin/build.mjs test",

@@ -461,3 +461,20 @@ the_keyboard_shortcuts_work :: proc(t: ^testing.T) {
 	key(sapp.Keycode.ESCAPE)
 	testing.expect_value(t, screen, Screen.Playing)
 }
+
+// Restarting runs the scenario again, not the placeholder level behind it.
+@(test)
+restarting_a_scenario_runs_the_scenario :: proc(t: ^testing.T) {
+	rules.load_levels()
+	ok, _ := watch_scenario(1)
+	testing.expect(t, ok)
+	testing.expect(t, scenario >= 1 && watching)
+	restart(platform_seed(), true)
+	testing.expect(t, scenario >= 1, "restart left the scenario")
+	testing.expect(t, watching, "the scenario did not run again")
+
+	scenario = -1
+	watching = false
+	restart(platform_seed(), true)
+	testing.expect(t, !watching, "a level restart should not be a scenario")
+}

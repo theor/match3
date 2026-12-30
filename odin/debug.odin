@@ -88,7 +88,7 @@ debug_do :: proc(what: Debug, n: int) {
 	case .New_Seed:
 		debug_play(current.level)
 	case .Same_Seed:
-		play(current.level, current.seed, true)
+		restart(current.seed, true)
 		debug_open = false
 	case .Undo:
 		if len(current.moves) == 0 {

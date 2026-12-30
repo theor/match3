@@ -164,6 +164,14 @@ play :: proc(level: int, seed: u32, chosen := false) {
 	counts = !chosen && level <= furthest(&progress)
 }
 
+// Starts over what is on screen. A scenario is a board and taps, not a level with
+// a seed, so it runs again when there is one; its placeholder level would only
+// give a random board that looks like the scenario and is not.
+restart :: proc(seed: u32, chosen := false) {
+	if scenario >= 1 do watch_scenario(scenario)
+	else do play(current.level, seed, chosen)
+}
+
 // Rebuilds a saved game from its moves at once, to play on from there.
 resume :: proc(r: rules.Replay, counting := true) {
 	r := r
@@ -456,7 +464,7 @@ key :: proc(code: sapp.Keycode) {
 	last := len(rules.levels)
 	#partial switch code {
 	case .R:
-		play(current.level, platform_seed(), true)
+		restart(platform_seed(), true)
 	case .LEFT:
 		play((current.level + last - 2) % last + 1, platform_seed(), true)
 	case .RIGHT:

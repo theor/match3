@@ -137,7 +137,7 @@ release :: proc(px, py: f32) {
 		screen = .Playing
 	case .Restart:
 		forget_board()
-		play(current.level, platform_seed())
+		restart(platform_seed())
 	case .Play:
 		play(action.level, platform_seed())
 	case .Level:
