@@ -32,7 +32,7 @@ Averages over levels 4, 6, 11, 14 and 17, on one thread. The runs had 300 to 800
 
 This was measured with the first version of the bots, written in Zig. The ones here play the same, but take about 15% longer. The mcts bot can choose differently between two moves that look equally good, because `ln` and `pow` round their last digit differently.
 
-## The twenty levels, balanced 2026-12-30
+## The first twenty levels, balanced 2026-12-30
 
 The set was regenerated to exactly twenty levels. The six tutorial levels and
 the twelve most distinct of the later ones were kept; the three interchangeable
@@ -77,6 +77,45 @@ planner-calibrated limits were. The earlier table from 2026-12-23, with the
 same slope but the planner's calibration, was left unapplied for this reason.
 Playtest with real people before shipping, and loosen by a move or two where a
 level bites.
+
+## The next twenty levels, balanced 2026-12-30
+
+Twenty more levels were drawn and added, continuing the campaign from 78.5%
+down to the sixties. They explore ground the first twenty do not: tall narrow
+boards (Spire, Chick tower), stacked and perched chicks (Stacked, Perch,
+Sentinels, Starlight), chicks delayed by crates and ice (Sled run, Deep well),
+crate walls and lattices (Walls, Checkers, Gateposts, Frame, Atrium), a solid
+crate Pyramid, and ice fields with a chimney (Blizzard, Glacier, Frozen
+garden, Hoarfrost).
+
+Levels 21 to 40 were tuned to a 76 to 65% slope with the mcts bot:
+`node odin/build.mjs balance --target 76-65 21 22 ... 40 --games 2000 --apply`.
+Five limits were then dropped one move by hand, where the split-half rule left
+them a few points easy: Spire 12, Pyramid 21, Frame 13, Stacked 10, Atrium 16.
+Flock was redrawn twice: first it scored as a copy of Stacked, and the redraw
+with a bunny goal needed twenty-six moves to win, so it lost the bunny and
+kept six chained rescues over ice at 22 moves.
+
+Measured after, `--mcts 300 --games 2000`, the win rate at the shipped limit:
+
+| Level | Limit | Wins | Level | Limit | Wins |
+|---|---|---|---|---|---|
+| 21 Gateposts | 19 | 79.1% | 31 Hoarfrost | 18 | 71.0% |
+| 22 Checkers | 19 | 77.7% | 32 Blizzard | 16 | 72.6% |
+| 23 Spire | 12 | 72.1% | 33 Chick tower | 16 | 72.1% |
+| 24 Walls | 15 | 78.5% | 34 Stacked | 10 | 65.0% |
+| 25 Crossfire | 18 | 75.0% | 35 Perch | 12 | 72.3% |
+| 26 Pyramid | 21 | 70.3% | 36 Sentinels | 14 | 71.7% |
+| 27 Frame | 13 | 71.7% | 37 Flock | 22 | 65.4% |
+| 28 Sled run | 19 | 74.0% | 38 Atrium | 16 | 67.3% |
+| 29 Frozen garden | 19 | 77.8% | 39 Starlight | 17 | 66.5% |
+| 30 Glacier | 16 | 74.2% | 40 Deep well | 22 | 69.4% |
+
+The slope is not perfectly smooth: Walls, Frozen garden and Perch sit a few
+points above their neighbours, because on chick and ice levels the win rate
+jumps in steps and no limit lands exactly on the slope. The scorer rejects
+none of the forty: no level is impossible, too short, too easy, dragged by one
+goal, or a copy.
 
 ## Before changing a limit
 
