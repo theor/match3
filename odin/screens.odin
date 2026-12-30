@@ -187,6 +187,13 @@ put_screen :: proc(dt: f32) {
 	}
 }
 
+// What the header calls the board now: a scenario, a replay, or a level.
+board_label :: proc() -> string {
+	if scenario > 0 do return join("scenario ", scenario)
+	if watching do return "replay"
+	return join("level ", current.level)
+}
+
 @(private = "file")
 put_board :: proc() {
 	board_put(moved(HERE, window.left, window.bottom), now)
@@ -198,7 +205,7 @@ put_board :: proc() {
 	disc_button(166, 48, 24, PURPLE)
 	for s in SIDES do rounded(.Free, at_point(166 + s * 6, 48, 5.1), 6, 18, 3, WHITE)
 
-	text(.Free, at_point(0, 22, 5.1), "replay" if watching else join("level ", current.level), 10, INK)
+	text(.Free, at_point(0, 22, 5.1), board_label(), 10, INK)
 	many := len(state.goals) > 2
 	icon: f32 = 32 if many else 40
 	size: f32 = 13 if many else 15
@@ -327,8 +334,8 @@ put_menu :: proc(title, line: string, stars: int, choices: []Choice, shown: f32 
 @(private = "file")
 put_pause :: proc() {
 	put_menu(
-		"replay" if watching else "paused",
-		join("level ", current.level),
+		board_label() if watching else "paused",
+		scenario_verdict if scenario > 0 else join("level ", current.level),
 		0,
 		{
 			{"keep watching" if watching else "keep playing", {kind = .Close}},
@@ -340,6 +347,17 @@ put_pause :: proc() {
 
 @(private = "file")
 put_end :: proc(before: f32) {
+	if scenario > 0 {
+		// A scenario keeps no progress: the verdict is all there is to say.
+		put_menu(
+			"scenario passed" if scenario_ok else "scenario failed",
+			scenario_verdict,
+			0,
+			{Choice{"level map", {kind = .Map}}},
+			1 if calm else min(1, end_age / 0.3),
+		)
+		return
+	}
 	won := state.status == .Won
 	left := int(state.moves_left)
 	stars := int(stars_for(left, len(current.moves))) if won else 0

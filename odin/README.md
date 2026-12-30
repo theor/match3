@@ -77,13 +77,16 @@ node odin/build.mjs balance --feature storm,egg    the balancer, or --feature al
 ```
 
 Each flag has a scenario in [scenarios.txt](scenarios.txt), which the tests run twice: through the rules alone, and
-through the animated board. A scenario is a board, a few taps, and the status and hash the taps must end at; the file
-explains its own drawing. After changing a rule on purpose, the hashes go stale: the test says which hash is now right.
+through the animated board. The debug menu plays them on the real board too: type the scenario's number, then *play
+scenario*; when its taps are done it says whether the board ended the way the scenario says. A scenario is a board, a
+few taps, and the status and hash the taps must end at; the file explains its own drawing. After changing a rule on
+purpose, the hashes go stale: the test says which hash is now right.
 
 ## Debug menu
 
 `npm run desktop debug`, or `?debug` in the browser, adds a small button at the top left. It opens any level or seed, undoes
-moves, watches or continues a replay code, unlocks or erases the progress, and changes the animation speed. It also shows
+moves, watches or continues a replay code, plays the test scenarios from `scenarios.txt`, unlocks or erases the progress, and
+changes the animation speed. It also shows
 whether the game so far can be replayed exactly. Type or paste into its text field; in the browser, tapping it asks for the
 text, so it works on phones too.
 

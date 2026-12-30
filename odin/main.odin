@@ -5,6 +5,7 @@ package game
 //   node odin/build.mjs run
 
 import "base:runtime"
+import "core:strings"
 import "rules"
 import sapp "sokol-odin/sokol/app"
 import sg "sokol-odin/sokol/gfx"
@@ -35,6 +36,11 @@ watching: bool
 watched: rules.Replay
 @(private = "file")
 watch_wait: f32
+
+// A scenario from scenarios.txt, played the way a replay is watched. -1 when there is none.
+scenario: int = -1
+scenario_ok: bool
+scenario_verdict: string
 
 // Opened at a chosen level, to try things out: R, S and the arrow keys work.
 @(private = "file")
@@ -124,6 +130,9 @@ open :: proc(level: int, seed: u32, state: rules.State) {
 	}
 	screen = .Playing
 	watching = false
+	scenario = -1
+	scenario_ok = false
+	scenario_verdict = ""
 	copied = false
 	early, ending = {}, 0
 	board_reset(state)
@@ -183,6 +192,42 @@ watch :: proc(r: rules.Replay) -> bool {
 	return true
 }
 
+// Plays a scenario from scenarios.txt: its board, then its taps one at a time,
+// the way a replay is watched. Returns whether it could start, and why not.
+// The scenarios are written with every feature flag on, so they turn on.
+watch_scenario :: proc(n: int) -> (ok: bool, detail: string) {
+	scenarios, count := parse_scenarios(SCENARIOS)
+	if n < 1 || n > count do return false, scenario_range(count)
+	rules.enable_all()
+	sc := &scenarios[n - 1]
+	ok, detail = scenario_check(sc)
+	if !ok do return false, detail
+	// Level 1 is only a placeholder: a scenario keeps no progress and no code.
+	open(1, sc.seed, setup(sc))
+	watched = rules.Replay{level = 1, seed = sc.seed}
+	for j in 0 ..< sc.n_taps do append(&watched.moves, u8(sc.taps[j]))
+	watching = true
+	watch_wait = 0
+	scenario = n
+	counts = false
+	return true, ""
+}
+
+// Says whether the board that was just played ended the way the scenario says.
+finish_scenario :: proc() {
+	scenarios, count := parse_scenarios(SCENARIOS)
+	if scenario < 1 || scenario > count do return
+	sc := &scenarios[scenario - 1]
+	ok, detail := ends_like(sc, &state)
+	out: [dynamic; 192]u8
+	rules.put_number(&out, u32(scenario), 10)
+	append(&out, ", ")
+	append(&out, sc.name)
+	append(&out, ": ")
+	append(&out, detail)
+	scenario_ok, scenario_verdict = ok, strings.clone(string(out[:]))
+}
+
 copy_code :: proc() {
 	code := rules.encode(&current)
 	append(&code, 0)
@@ -235,6 +280,7 @@ advance :: proc(dt: f32) {
 			tap(int(watched.moves[next]))
 			return
 		}
+		if scenario > 0 && scenario_verdict == "" do finish_scenario()
 	} else if state.status == .Playing {
 		cell, ok := board_cell_of(early.tile)
 		in_time := early.age < 0.8

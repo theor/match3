@@ -23,6 +23,7 @@ Debug :: enum u8 {
 	Load_Seed,
 	Watch,
 	Jump,
+	Scenario,
 	Clear,
 	Copy_Board,
 	Copy_Code,
@@ -93,6 +94,18 @@ debug_do :: proc(what: Debug, n: int) {
 		}
 		if what == .Watch do watch(r)
 		else do resume(r, false)
+		debug_open = false
+	case .Scenario:
+		n, ok := rules.parse_number(string(field[:]), 10)
+		if !ok {
+			message = "a scenario is a number, as in scenarios.txt"
+			return
+		}
+		started, detail := watch_scenario(int(n))
+		if !started {
+			message = detail
+			return
+		}
 		debug_open = false
 	case .Clear:
 		clear(&field)
@@ -191,6 +204,7 @@ debug_measure :: proc(dt: f64) {
 debug_check :: proc() -> bool {
 	stats.hash = rules.hash(&state)
 	stats.drawn = draw_calls
+	if scenario > 0 do return true // a scenario board has no replay of its own
 	again, ok := rules.run(&current)
 	stats.replay_match = ok && rules.hash(&again) == stats.hash
 	return stats.replay_match
@@ -268,6 +282,7 @@ put_debug :: proc() {
 	choice("load seed", .Load_Seed)
 	choice("watch", .Watch)
 	choice("jump to end", .Jump)
+	choice("play scenario", .Scenario)
 	choice("clear", .Clear)
 
 	new_row(16)
@@ -287,7 +302,7 @@ put_debug :: proc() {
 	line("moves made", join(join("", len(current.moves), ", "), int(state.moves_left), " left"))
 	line("counts", "yes" if counts else "no, progress stays")
 	line("board hash", join("", int(stats.hash), base = 16))
-	line("replay match", "yes" if stats.replay_match else "no!")
+	line("replay match", "scenario" if scenario > 0 else "yes" if stats.replay_match else "no!")
 	line("frames", join(join("", stats.rate, " a second, slowest "), stats.slow, " ms"))
 	line("draw calls", join("", stats.drawn))
 	text(.Front, at_point(0, cursor.y + 8, 10), message, 9, 0xc02468)
