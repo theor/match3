@@ -189,6 +189,7 @@ put_screen :: proc(dt: f32) {
 
 // What the header calls the board now: a scenario, a replay, or a level.
 board_label :: proc() -> string {
+	if (scenario > 0 || practice >= 1) && len(scenario_name) > 0 do return scenario_name
 	if scenario > 0 do return join("scenario ", scenario)
 	if watching do return "replay"
 	return join("level ", current.level)

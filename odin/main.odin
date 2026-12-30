@@ -42,6 +42,8 @@ watch_wait: f32
 scenario: int = -1
 // A scenario played freely, for the feel of its boosters. -1 when there is none.
 practice: int = -1
+// The name of the scenario being played, for the header; empty when there is none.
+scenario_name: string
 scenario_ok: bool
 scenario_verdict: string
 
@@ -154,6 +156,7 @@ open :: proc(level: int, seed: u32, state: rules.State) {
 	watching = false
 	scenario = -1
 	practice = -1
+	scenario_name = ""
 	scenario_ok = false
 	scenario_verdict = ""
 	copied = false
@@ -291,6 +294,7 @@ watch_scenario :: proc(n: int) -> (ok: bool, detail: string) {
 	watch_wait = 0
 	scenario = n
 	counts = false
+	scenario_name = strings.clone(sc.name)
 	return true, ""
 }
 
@@ -331,6 +335,7 @@ practice_scenario :: proc(n: int) -> (ok: bool, detail: string) {
 	open(level, seed, s)
 	counts = false
 	practice = n
+	scenario_name = strings.clone(sc.name)
 	return true, ""
 }
 

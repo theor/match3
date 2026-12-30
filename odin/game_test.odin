@@ -477,6 +477,8 @@ restarting_a_scenario_runs_the_scenario :: proc(t: ^testing.T) {
 	ok, _ := watch_scenario(1)
 	testing.expect(t, ok)
 	testing.expect(t, scenario >= 1 && watching)
+	scenarios, _ := parse_scenarios(SCENARIOS)
+	testing.expect(t, board_label() == scenarios[0].name, "the header does not name the scenario")
 	restart(platform_seed(), true)
 	testing.expect(t, scenario >= 1, "restart left the scenario")
 	testing.expect(t, watching, "the scenario did not run again")
@@ -489,6 +491,7 @@ restarting_a_scenario_runs_the_scenario :: proc(t: ^testing.T) {
 	// A practice session restarts with its boosters, not as a plain level.
 	practice_scenario(1)
 	testing.expect(t, practice >= 1)
+	testing.expect(t, board_label() == scenarios[0].name, "the header does not name the practice")
 	restart(platform_seed(), true)
 	testing.expect(t, practice >= 1, "restart left the practice session")
 	practice = -1
