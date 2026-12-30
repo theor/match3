@@ -53,8 +53,9 @@ shape: struct {
 
 	// The boosters behind feature flags, see flags.odin.
 	blowtorch, dynamite, hourglass, gift, egg: Mesh_Id,
-	boomerang, tornado, paintbrush, raincloud: Mesh_Id,
-	bees, meteor, genie, parade, rewind:       Mesh_Id,
+	boomerang, tornado, raincloud:             Mesh_Id,
+	bees, meteor, genie, rewind:               Mesh_Id,
+	paintbrush, parade:                        [5]Mesh_Id, // in the colour they act on
 }
 
 Glyph :: struct {
@@ -172,11 +173,13 @@ build_shapes :: proc() {
 	end()
 
 	shape.blowtorch = begin()
-	cylinder(0x8d87a8, 0.05, 0.07, 0.36, {scale = 1, at = {0, -0.3, 0}})
-	cylinder(0x5a5570, 0.1, 0.1, 0.07, {scale = 1, at = {0, -0.1, 0}})
-	cone(0xff8a1f, 16, {scale = {0.2, 0.26, 0.2}, at = {0, 0.06, 0}})
-	sphere(0xffc531, 12, 8, {scale = {0.14, 0.17, 0.14}, at = {0, 0.28, 0}})
-	sphere(0xff4b4b, 10, 6, {scale = {0.08, 0.11, 0.08}, at = {0, 0.44, 0}})
+	// A gas bottle, a nozzle and a blue flame blowing sideways.
+	cylinder(0xff4b4b, 0.19, 0.19, 0.46, {scale = 1, at = {-0.12, -0.17, 0}})
+	sphere(0xff4b4b, 14, 8, {scale = {0.19, 0.08, 0.19}, at = {-0.12, 0.06, 0}})
+	cylinder(0x8d87a8, 0.06, 0.06, 0.12, {scale = 1, at = {-0.12, 0.16, 0}})
+	cylinder(0x8d87a8, 0.07, 0.07, 0.26, {scale = 1, at = {-0.04, 0.24, 0}, turn = PI / 2})
+	cone(0x2f97f5, 16, {scale = {0.11, 0.28, 0.11}, at = {0.23, 0.24, 0}, turn = -PI / 2})
+	cone(0xbfefff, 12, {scale = {0.05, 0.16, 0.05}, at = {0.17, 0.24, 0.1}, turn = -PI / 2})
 	end()
 
 	shape.dynamite = begin()
@@ -212,8 +215,11 @@ build_shapes :: proc() {
 	end()
 
 	shape.boomerang = begin()
-	capsule(rgb(0xffa51f), {-0.34, 0.2}, {0, -0.06}, 0.12)
-	capsule(rgb(0xffa51f), {0, -0.06}, {0.34, 0.2}, 0.12)
+	// Bent and leaning, with striped ends, so it isn't the arrow under a chick.
+	capsule(rgb(0x2bc4a8), {-0.24, -0.32}, {-0.2, 0.18}, 0.11)
+	capsule(rgb(0x2bc4a8), {-0.2, 0.18}, {0.3, 0.24}, 0.11)
+	capsule(rgb(WHITE), {-0.34, -0.18}, {-0.13, -0.2}, 0.028)
+	capsule(rgb(WHITE), {0.15, 0.34}, {0.18, 0.12}, 0.028)
 	end()
 
 	shape.tornado = begin()
@@ -223,12 +229,14 @@ build_shapes :: proc() {
 	sphere(0x6298c0, 14, 8, {scale = {0.1, 0.06, 0.1}, at = {0.03, -0.28, 0}})
 	end()
 
-	shape.paintbrush = begin()
-	capsule(rgb(0xd09a5e), {0, -0.34}, {0, 0.0}, 0.06)
-	cylinder(0xc9c9d4, 0.08, 0.08, 0.14, {scale = 1, at = {0, 0.06, 0}})
-	cone(0xff2f9e, 14, {scale = {0.09, 0.2, 0.09}, at = {0, 0.22, 0}})
-	sphere(0xff2f9e, 8, 6, {scale = {0.05, 0.06, 0.05}, at = {0.09, 0.16, 0.06}})
-	end()
+	for color, i in TILE_COLORS {
+		shape.paintbrush[i] = begin()
+		capsule(rgb(0xd09a5e), {0, -0.34}, {0, 0.0}, 0.06)
+		cylinder(0xc9c9d4, 0.08, 0.08, 0.14, {scale = 1, at = {0, 0.06, 0}})
+		cone(color, 14, {scale = {0.09, 0.2, 0.09}, at = {0, 0.22, 0}})
+		sphere(color, 8, 6, {scale = {0.05, 0.06, 0.05}, at = {0.09, 0.16, 0.06}})
+		end()
+	}
 
 	shape.raincloud = begin()
 	sphere(WHITE, 12, 8, {scale = {0.19, 0.17, 0.17}, at = {-0.15, 0.18, 0}})
@@ -240,22 +248,28 @@ build_shapes :: proc() {
 	end()
 
 	shape.bees = begin()
-	sphere(0xffc531, 14, 10, {scale = {0.24, 0.19, 0.19}, at = {0.02, 0.02, 0}})
-	box(0x3a3550, 0.055, 0.36, 0.34, {scale = 1, at = {-0.08, 0.02, 0}})
-	box(0x3a3550, 0.055, 0.3, 0.34, {scale = 1, at = {0.04, 0.02, 0}})
-	sphere(0x3a3550, 10, 8, {scale = {0.1, 0.1, 0.1}, at = {-0.24, 0.06, 0}})
-	sphere(0xeef2ff, 10, 8, {scale = {0.13, 0.06, 0.09}, at = {0.02, 0.26, -0.08}, turn = 0.4})
-	sphere(0xeef2ff, 10, 8, {scale = {0.13, 0.06, 0.09}, at = {0.16, 0.24, -0.08}, turn = -0.4})
-	// A smaller bee behind, for the swarm.
-	sphere(0xffc531, 10, 8, {scale = {0.13, 0.1, 0.1}, at = {0.3, -0.22, -0.1}})
-	sphere(0x3a3550, 8, 6, {scale = {0.06, 0.06, 0.06}, at = {0.2, -0.18, -0.1}})
+	bee :: proc(x, y, z, k: f32) {
+		sphere(0xffc531, 14, 10, {scale = {0.24 * k, 0.19 * k, 0.19 * k}, at = {x, y, z}})
+		box(0x3a3550, 0.055 * k, 0.36 * k, 0.34 * k, {scale = 1, at = {x - 0.07 * k, y, z}})
+		box(0x3a3550, 0.055 * k, 0.3 * k, 0.34 * k, {scale = 1, at = {x + 0.07 * k, y, z}})
+		sphere(0x3a3550, 10, 8, {scale = 0.13 * k, at = {x - 0.21 * k, y + 0.02 * k, z}})
+		sphere(WHITE, 8, 6, {scale = 0.035 * k, at = {x - 0.25 * k, y + 0.05 * k, z + 0.13 * k}})
+		sphere(0xeef2ff, 10, 8, {scale = {0.09 * k, 0.15 * k, 0.05 * k}, at = {x - 0.02 * k, y + 0.24 * k, z}, turn = 0.4})
+		sphere(0xeef2ff, 10, 8, {scale = {0.09 * k, 0.15 * k, 0.05 * k}, at = {x + 0.12 * k, y + 0.22 * k, z}, turn = -0.5})
+	}
+	bee(-0.06, 0.08, 0, 1)
+	bee(0.22, -0.24, 0.05, 0.6) // a smaller one behind, for the swarm
 	end()
 
 	shape.meteor = begin()
-	sphere(0x9a8a7a, 12, 8, {scale = {0.26, 0.26, 0.24}, at = {0.12, -0.14, 0}})
-	sphere(0x7a6a5a, 8, 6, {scale = {0.07, 0.07, 0.06}, at = {0.18, -0.08, 0.14}})
-	cone(0xff8a1f, 12, {scale = {0.18, 0.3, 0.18}, at = {-0.1, 0.12, 0}, turn = 2.5})
-	sphere(0xffc531, 10, 8, {scale = {0.09, 0.12, 0.09}, at = {-0.24, 0.3, 0}})
+	// A trail that thins out up and to the left of the rock.
+	sphere(0xff6a2b, 12, 8, {scale = {0.22, 0.22, 0.14}, at = {0.03, -0.05, -0.1}})
+	sphere(0xff8a1f, 12, 8, {scale = {0.16, 0.16, 0.1}, at = {-0.11, 0.1, -0.1}})
+	sphere(0xffc531, 10, 8, {scale = {0.11, 0.11, 0.08}, at = {-0.22, 0.22, -0.1}})
+	sphere(0xfff3b0, 8, 6, {scale = {0.06, 0.06, 0.05}, at = {-0.31, 0.32, -0.1}})
+	sphere(0x9a8a7a, 12, 8, {scale = {0.23, 0.23, 0.22}, at = {0.14, -0.16, 0}})
+	sphere(0x6a5a4a, 8, 6, {scale = {0.07, 0.07, 0.05}, at = {0.2, -0.1, 0.19}})
+	sphere(0x6a5a4a, 8, 6, {scale = {0.045, 0.045, 0.04}, at = {0.07, -0.22, 0.2}})
 	end()
 
 	shape.genie = begin()
@@ -267,13 +281,15 @@ build_shapes :: proc() {
 	capsule(rgb(0xffc531), {-0.26, 0.14}, {-0.34, -0.04}, 0.03)
 	end()
 
-	shape.parade = begin()
-	capsule(rgb(0xc9c9d4), {0.2, -0.36}, {0.2, 0.32}, 0.028)
-	post = {1, -0.06, 0.12}
-	round_rect(rgb(0xff6f91), 0.46, 0.3, 0.05)
-	post = {1, 0, 0}
-	sphere(WHITE, 10, 8, {scale = {0.07, 0.07, 0.03}, at = {-0.06, 0.12, 0.02}})
-	end()
+	for color, i in TILE_COLORS {
+		shape.parade[i] = begin()
+		capsule(rgb(0xc9c9d4), {0.2, -0.36}, {0.2, 0.32}, 0.028)
+		post = {1, -0.06, 0.12}
+		round_rect(rgb(color), 0.46, 0.3, 0.05)
+		post = {1, 0, 0}
+		sphere(WHITE, 10, 8, {scale = {0.07, 0.07, 0.03}, at = {-0.06, 0.12, 0.02}})
+		end()
+	}
 
 	shape.rewind = begin()
 	tri_left(rgb(0x4cc3ff), -0.17)

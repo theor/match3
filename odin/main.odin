@@ -353,9 +353,9 @@ finish_scenario :: proc() {
 	scenario_ok, scenario_verdict = ok, strings.clone(string(out[:]))
 }
 
-// Starts a free-play session with a scenario's boosters, to get a feel for
-// them: the current level, every flag on, the scenario's boosters placed on
-// the board where the level can hold them, four times the moves, and no
+// Starts a free-play session with a scenario's pieces, to get a feel for them:
+// the current level, every flag on, the scenario's boosters and obstacles placed
+// on the board where the level can hold them, four times the moves, and no
 // progress kept.
 practice_scenario :: proc(n: int, level: int, seed: u32) -> (ok: bool, detail: string) {
 	scenarios, count := parse_scenarios(SCENARIOS)
@@ -364,17 +364,49 @@ practice_scenario :: proc(n: int, level: int, seed: u32) -> (ok: bool, detail: s
 	sc := &scenarios[n - 1]
 	s := rules.create(&rules.levels[level - 1], seed)
 	s.moves_left *= 4 // room to experiment
-	for kind, i in sc.placed do if kind != .None {
-		if i < rules.count(&s) && s.cells[i].kind == .Animal {
-			s.cells[i].kind = kind
-			s.cells[i].frozen = false
-		}
-	}
+	place_pieces(&s, sc)
 	open(level, seed, s)
 	counts = false
 	practice = n
 	scenario_name = strings.clone(sc.name)
 	return true, ""
+}
+
+// Copies a scenario's pieces over a level's animals, column and row for column
+// and row: the two boards need not be as wide as each other. The scenario sits
+// on the level's bottom row, in the middle. Obstacles become goals too.
+@(private = "file")
+place_pieces :: proc(s: ^rules.State, sc: ^Scenario) {
+	board := setup(sc)
+	left := (s.width - board.width) / 2
+	for from in 0 ..< rules.count(&board) {
+		x, y := from % board.width + left, from / board.width
+		if x < 0 || x >= s.width || y >= s.height do continue
+		to := y * s.width + x
+		if s.cells[to].kind != .Animal do continue
+		piece := board.cells[from]
+		if sc.placed[from] != .None {
+			s.cells[to].kind = sc.placed[from]
+			s.cells[to].frozen = false
+		} else if piece.frozen {
+			if !s.cells[to].frozen do add_goal(s, rules.ICE_GOAL)
+			s.cells[to].frozen = true
+		} else if piece.kind == .Crate || piece.kind == .Chick || piece.kind == .Gift || piece.kind == .Egg {
+			s.cells[to].kind = piece.kind
+			s.cells[to].frozen = false
+			if piece.kind == .Crate do add_goal(s, rules.CRATE_GOAL)
+			if piece.kind == .Chick do add_goal(s, rules.RESCUE_GOAL)
+		}
+	}
+}
+
+@(private = "file")
+add_goal :: proc(s: ^rules.State, target: u32) {
+	for &g in s.goals do if g.target == target {
+		g.left += 1
+		return
+	}
+	append(&s.goals, rules.Goal{target, 1})
 }
 
 copy_code :: proc() {
@@ -422,7 +454,8 @@ advance :: proc(dt: f32) {
 	if board_busy() || screen != .Playing do return
 	if watching {
 		watch_wait += dt * speed
-		if watch_wait < 0.35 do return
+		// A scenario holds its board a while before the first tap, to be looked at.
+		if watch_wait < (1.5 if scenario > 0 && len(current.moves) == 0 else 0.35) do return
 		next := len(current.moves)
 		if next < len(watched.moves) {
 			watch_wait = 0

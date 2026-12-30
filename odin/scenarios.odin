@@ -33,7 +33,9 @@ parse_scenarios :: proc(text: string) -> (out: [64]Scenario, n: int) {
 	started := false
 	for len(rest) > 0 {
 		line := rules.trim(rules.cut(&rest, '\n'))
-		if len(line) == 0 || line[0] == '#' do continue
+		if len(line) == 0 do continue
+		// A comment is "#" and a space; a row of the drawing can start with crates.
+		if line[0] == '#' && (len(line) == 1 || line[1] == ' ') do continue
 		if len(line) >= 9 && line[:9] == "scenario " {
 			if started {
 				finish(&sc, &out, &n)

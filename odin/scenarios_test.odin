@@ -169,3 +169,95 @@ practice_puts_boosters_on :: proc(t: ^testing.T) {
 	testing.expect(t, state.moves_left == rules.levels[2].moves * 4, "not four times the moves")
 	testing.expect(t, !counts, "practice keeps progress")
 }
+
+// Practice shows a scenario's obstacles as well as its boosters, and keeps
+// pieces side by side on a level of another width.
+@(test)
+practice_keeps_the_drawing :: proc(t: ^testing.T) {
+	defer {
+		rules.no_flags()
+		current = {}
+		counts = false
+	}
+	rules.load_levels()
+	scenarios, n := parse_scenarios(SCENARIOS)
+	for i in 0 ..< n {
+		sc := &scenarios[i]
+		ok, detail := practice_scenario(i + 1, 1, 7)
+		testing.expectf(t, ok, "%s", detail)
+		drawn := setup(sc)
+		left := (state.width - drawn.width) / 2
+		for cell in 0 ..< rules.count(&drawn) {
+			x, y := cell % drawn.width + left, cell / drawn.width
+			if x < 0 || x >= state.width || y >= state.height do continue
+			there := state.cells[y * state.width + x]
+			if drawn.cells[cell].frozen do testing.expectf(t, there.frozen, "scenario %s: ice missing at %d,%d", sc.name, x, y)
+			if sc.placed[cell] != .None do testing.expectf(t, there.kind == sc.placed[cell], "scenario %s: booster missing at %d,%d", sc.name, x, y)
+		}
+	}
+}
+
+// The hint on a group shows what the tap really leaves.
+@(test)
+hints_match_what_the_group_leaves :: proc(t: ^testing.T) {
+	defer rules.no_flags()
+	rules.enable_all()
+	scenarios, n := parse_scenarios(SCENARIOS)
+	for i in 0 ..< n {
+		sc := &scenarios[i]
+		s := setup(sc)
+		for j in 0 ..< sc.n_taps {
+			tap := sc.taps[j]
+			leaves: rules.Kind
+			if s.cells[tap].kind == .Animal {
+				group := rules.group_at(&s, tap)
+				leaves = rules.group_leaves(&s, &group)
+			}
+			log: rules.Log
+			if !rules.play(&s, tap, &log) do break
+			made: rules.Kind
+			for e in log do if e.kind == .Created do made = (transmute(rules.Tile)e.b).kind
+			if made == .Rocket_V do made = .Rocket_H
+			testing.expectf(t, made == leaves, "scenario %s: the hint said %v, the tap made %v", sc.name, leaves, made)
+		}
+	}
+}
+
+// A chick the genie carries home leaps out, and doesn't just pop.
+@(test)
+genie_chick_leaps :: proc(t: ^testing.T) {
+	defer rules.no_flags()
+	rules.enable_all()
+	scenarios, _ := parse_scenarios("scenario genie: 3 animals, 20 moves\n......\n..@...\n......\n..G...\n......\n......\n")
+	board_reset(setup(&scenarios[0]))
+	testing.expect(t, board_tap(2 * 6 + 2))
+	// Longer than a pop takes, shorter than a leap.
+	for _ in 0 ..< 13 do board_update(now, 1.0 / 60)
+	testing.expect(t, board_chicks_left() == 1, "the chick popped like an obstacle")
+	settle_board(t)
+	testing.expect(t, board_chicks_left() == 0)
+}
+
+// The tornado's swap is shown once, even when a rescue makes the tiles fall twice.
+// The left column starts a row up, so the swap puts the chick straight on its ground.
+@(test)
+tornado_then_rescue_looks_like_its_rules :: proc(t: ^testing.T) {
+	defer rules.no_flags()
+	rules.enable_all()
+	scenarios, _ := parse_scenarios("scenario tornado: 3 animals, 20 moves\n......\n......\n......\n......\n..@...\n_.W...\n")
+	board_reset(setup(&scenarios[0]))
+	testing.expect(t, board_tap(2))
+	settle_board(t)
+	testing.expect(t, state.goals[0].left == 0, "no chick was rescued, so nothing fell twice")
+}
+
+// Three discos touching, which no scenario draws.
+@(test)
+finale_looks_like_its_rules :: proc(t: ^testing.T) {
+	defer rules.no_flags()
+	rules.enable_all()
+	scenarios, _ := parse_scenarios("scenario finale: 3 animals, 20 moves\n......\n..*...\n......\n.DDD..\n#.....\n......\n")
+	board_reset(setup(&scenarios[0]))
+	testing.expect(t, board_tap(2 * 6 + 2))
+	settle_board(t)
+}

@@ -81,6 +81,8 @@ Event_Kind :: enum u32 {
 	Moves_Given, // index, amount. The hourglass gives moves back.
 	Swapped, // id, index. The tornado puts a tile somewhere else at once.
 	Rewound, // index. The rewind put the whole board back; show the board the rules hold.
+	Black_Hole, // index. What is cleared up to the next blast was swallowed into it.
+	Finale, // index. Three discos: the next blast takes the whole board.
 }
 Event :: struct {
 	kind:    Event_Kind,
@@ -378,6 +380,38 @@ random_rocket :: proc(s: ^State) -> Kind {
 	return .Rocket_H if random_int(s, 2) != 0 else .Rocket_V
 }
 
+// What tapping this group of animals would leave behind, or .None. A rocket is
+// .Rocket_H here; the move picks its direction.
+group_leaves :: proc(s: ^State, group: ^Group) -> Kind {
+	cleared := 0 // frozen animals only thaw
+	touches_ice, touches_crates: bool
+	for cell in group.cells {
+		i := int(cell)
+		if s.cells[i].frozen do touches_ice = true
+		else do cleared += 1
+		for n in neighbors(s, i) {
+			if s.cells[n].frozen do touches_ice = true
+			if s.cells[n].kind == .Crate do touches_crates = true
+		}
+	}
+	if on(.Hourglass) && cleared >= 12 do return .Hourglass
+	switch booster_for(cleared) {
+	case .None:
+		// An egg from a four of its own, in a column the crates do not reach:
+		// a chick clogs a column it cannot leave, so not from a crate floor.
+		if cleared == 4 && on(.Egg) && !touches_crates do return .Egg
+	case .Rocket:
+		if on(.Blowtorch) && touches_ice do return .Blowtorch
+		if on(.Dynamite) && touches_crates do return .Dynamite
+		return .Rocket_H
+	case .Bomb:
+		return .Bomb
+	case .Disco:
+		return .Disco
+	}
+	return .None
+}
+
 @(private)
 clear_group :: proc(s: ^State, index: int, log: ^Log) {
 	color := s.cells[index].color
@@ -389,17 +423,8 @@ clear_group :: proc(s: ^State, index: int, log: ^Log) {
 		for n in near do if s.cells[n].kind == .Crate do add(&crates, n)
 	}
 
-	// What the group touches, before anything thaws or breaks, for the boosters
-	// that answer an obstacle.
-	touches_ice, touches_crates: bool
-	for cell in group.cells {
-		i := int(cell)
-		if s.cells[i].frozen do touches_ice = true
-		for n in neighbors(s, i) {
-			if s.cells[n].frozen do touches_ice = true
-			if s.cells[n].kind == .Crate do touches_crates = true
-		}
-	}
+	// Asked before anything thaws or breaks.
+	leaves := group_leaves(s, &group)
 
 	// Frozen animals only thaw, and don't count towards a booster.
 	cleared := 0
@@ -433,26 +458,13 @@ clear_group :: proc(s: ^State, index: int, log: ^Log) {
 		}
 	}
 
-	kind: Kind
-	switch booster_for(cleared) {
-	case .None:
-		// An egg from a four of its own, in a column the crates do not reach:
-		// a chick clogs a column it cannot leave, so not from a crate floor.
-		if cleared == 4 && on(.Egg) && !touches_crates do kind = .Egg
-		else do return
-	case .Rocket:
-		kind = random_rocket(s)
-		if on(.Blowtorch) && touches_ice {
-			kind = .Blowtorch
-		} else if on(.Dynamite) && touches_crates {
-			kind = .Dynamite
-		}
-	case .Bomb:
-		kind = .Bomb
-	case .Disco:
-		kind = .Disco
-	}
-	if on(.Hourglass) && cleared >= 12 do kind = .Hourglass
+	// A group that could make a rocket picks its direction, even when a blowtorch
+	// or dynamite takes its place, so the random numbers stay as recorded.
+	rocket: Kind
+	if booster_for(cleared) == .Rocket do rocket = random_rocket(s)
+	kind := leaves
+	if kind == .Rocket_H do kind = rocket
+	if kind == .None do return
 	s.cells[at] = new_tile(s, kind, color)
 	emit(log, .Created, u32(at), int(transmute(u32)s.cells[at]))
 	// A bomb of seven or eight also leaves a gift box beside it, the way the rest
@@ -940,6 +952,7 @@ parade :: proc(f: ^Firing, index: int, color: u32, tick: int) {
 @(private)
 black_hole :: proc(f: ^Firing, x, y, tick: int) {
 	s := f.s
+	emit(f.log, .Black_Hole, u32(y * s.width + x))
 	eaten: u32
 	for dy in -1 ..= 1 {
 		for dx in -1 ..= 1 {
@@ -992,6 +1005,7 @@ merge :: proc(f: ^Firing, index: int, group: ^Group) {
 	switch {
 	case on(.Finale) && discos >= 3:
 		// The whole board, and every ice and crate on it, counted on the way.
+		emit(f.log, .Finale, u32(index))
 		emit(f.log, .Blast, u32(Kind.Disco), index, 1)
 		for i in 0 ..< count(s) {
 			tick := 1 + max(abs(i % s.width - x), abs(i / s.width - y))

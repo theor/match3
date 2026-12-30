@@ -16,6 +16,10 @@ FIRE := []u32{0xfff3b0, 0xffb02e, 0xff6a2b}
 SPLINTERS := []u32{0xb07a45, 0xd09a5e, 0x8a5a30}
 @(private = "file")
 SHARDS := []u32{ICE_COLOR, 0x7cc8f5, 0xffffff}
+@(private = "file")
+WATER := []u32{0x4cc3ff, 0x9fd8ff, 0xffffff}
+@(private = "file")
+SHELL := []u32{0xf6efff, 0xffffff}
 
 @(private = "file")
 Point :: [2]f32
@@ -29,7 +33,7 @@ View :: struct {
 	turn:       f32,
 	face:       Face, // only for animals
 	ice:        f32, // how big its ice is, or 0
-	hint:       rules.Booster, // what its group would leave behind
+	hint:       rules.Kind, // what its group would leave behind
 	beat:       f32,
 }
 
@@ -83,8 +87,23 @@ Streak :: struct {
 }
 @(private = "file")
 Burst :: struct {
-	at:   Point,
-	kind: rules.Kind,
+	at:    Point,
+	kind:  rules.Kind,
+	reach: f32, // how many cells out it was felt
+}
+// Something a booster throws at a cell. It is only for show.
+@(private = "file")
+Flight :: struct {
+	from, to: Point,
+	mesh:     Mesh_Id,
+	size:     f32,
+	spin:     f32, // turns on the way
+	arc:      f32, // how high it swings
+}
+@(private = "file")
+Popup :: struct {
+	at:    Point,
+	chars: string,
 }
 
 @(private = "file")
@@ -108,6 +127,8 @@ Tween :: struct {
 		Rescue,
 		Streak,
 		Burst,
+		Flight,
+		Popup,
 	},
 }
 
@@ -331,17 +352,13 @@ show_hints :: proc() {
 	for i in 0 ..< rules.count(&state) {
 		if state.cells[i].kind != .Animal || seen[i] do continue
 		group := rules.group_at(&state, i)
-		cleared := 0 // frozen animals only thaw
-		for c in group.cells {
-			seen[c] = true
-			if !state.cells[c].frozen do cleared += 1
-		}
-		booster := rules.booster_for(cleared)
-		if booster == .None do continue
+		for c in group.cells do seen[c] = true
+		leaves := rules.group_leaves(&state, &group)
+		if leaves == .None do continue
 		for c in group.cells do if !state.cells[c].frozen {
 			v := find(state.cells[c].id)
 			if v == nil do continue
-			v.hint = booster
+			v.hint = leaves
 			v.beat = f32(groups) * 0.37 // groups side by side bounce at different moments
 		}
 		groups += 1
@@ -354,27 +371,60 @@ show_hints :: proc() {
 begin_step :: proc() {
 	if step == .Transform do falls = 0
 	order, fall := 0, -1
-	for e in events do #partial switch e.kind {
+	carry := Carry{} // whose hits the events that follow are
+	swallowing: bool
+	for e, n in events do #partial switch e.kind {
 	case .Transformed:
-		if step != .Transform do continue
 		tile := transmute(rules.Tile)e.b
-		start(0.2, Become{tile}, tile.id, wait = order * 2 if party_age > 0 else order)
+		// A repainted animal and a hatched egg change after what caused it, the rest before anything pops.
+		late := tile.kind == .Animal || tile.kind == .Chick
+		if step != (.Clear if late else .Transform) do continue
+		wait := order * 2 if party_age > 0 else order
+		start(0.2, Become{tile}, tile.id, wait = wait + 4 if late else wait)
 		order += 1
 	case .Cleared:
-		if step == .Clear do clear_tile(e)
+		if step != .Clear do continue
+		if swallowing {
+			if v := find(e.a); v != nil do start(0.3, Gather{v.at, carry.from}, e.a)
+			continue
+		}
+		clear_tile(e, carried(&carry, spot(int(e.b)), int(e.c)))
 	case .Thawed:
-		if step == .Clear do start(0.14, Thaw{}, e.a, wait = int(e.c))
+		if step == .Clear do start(0.14, Thaw{}, e.a, wait = int(e.c) + carried(&carry, spot(int(e.b)), int(e.c)))
+	case .Black_Hole:
+		if step != .Clear do continue
+		swallowing = true
+		carry = {from = spot(int(e.a))}
+		start(0.35, Burst{carry.from, .None, 1.5}, wait = 0)
+	case .Finale:
+		if step != .Clear do continue
+		// Three rings of it, one after another.
+		for i in 0 ..< 3 {
+			start(0.5, Burst{spot(int(e.a)), .Disco, 0}, wait = i * 4)
+		}
 	case .Blast:
 		if step != .Clear do continue
+		swallowing = false
 		at := spot(int(e.b))
-		#partial switch kind := rules.Kind(e.a); kind {
+		kind := rules.Kind(e.a)
+		carry = {kind = kind, from = at, last = at}
+		#partial switch kind {
 		case .Rocket_H:
 			start(f32(state.width) * TICK, Streak{at = at, across = true}, wait = int(e.c))
 		case .Rocket_V:
 			start(f32(state.height) * TICK, Streak{at = at}, wait = int(e.c))
+		case .Blowtorch:
+			// Its flame runs along the row and the column it melts.
+			start(f32(state.width) * TICK, Streak{at = at, across = true}, wait = int(e.c))
+			start(f32(state.height) * TICK, Streak{at = at}, wait = int(e.c))
 		case:
-			start(0.4 if kind == .Disco else 0.25, Burst{at, kind}, wait = int(e.c))
+			start(0.4 if kind == .Disco else 0.25, Burst{at, kind, reach_of(n, at)}, wait = int(e.c))
 		}
+	case .Swapped:
+		if step != .Clear do continue
+		if v := find(e.a); v != nil do start(0.35, Slide{v.at, spot(int(e.b))}, e.a)
+	case .Moves_Given:
+		if step == .Clear do start(0.9, Popup{spot(int(e.a)), "+5"}, free = true)
 	case .Created:
 		if step != .Create do continue
 		tile := transmute(rules.Tile)e.b
@@ -385,7 +435,8 @@ begin_step :: proc() {
 	case .Fall_Begin:
 		fall += 1
 	case .Rescued:
-		if step == .Rescue && fall == falls do start(0.3, Rescue{}, e.a)
+		// The genie carries a chick home during the blast, before anything falls.
+		if (step == .Rescue && fall == falls) || (step == .Clear && fall < 0) do start(0.3, Rescue{}, e.a)
 	case .Moved:
 		if step == .Fall && fall == falls do drop(e.a, int(e.b))
 	case .Spawned:
@@ -399,22 +450,68 @@ begin_step :: proc() {
 		// After a moment to read why.
 		if step != .Shuffle do continue
 		if v := find(e.a); v != nil do start(0.45, Slide{v.at, spot(int(e.b))}, e.a, wait = 12)
-	case .Swapped:
-		if step != .Fall do continue
-		// The tornado traded two tiles' places. Show them there at once, before
-		// the falls of this move are measured from where they stand.
-		if v := find(e.a); v != nil do v.at = spot(int(e.b))
 	case .Rocket_Given:
 		if step != .Shuffle do continue
 		tile := transmute(rules.Tile)e.b
 		start(0.3, Become{tile}, tile.id, wait = 24)
 	case .Rewound:
 		if step != .Transform do continue
-		// The board went back the way it was: show the board the rules now hold, at once.
+		// The board goes back the way it was: every tile of it pops in again.
 		clear(&tweens)
 		clear(&views)
-		for i in 0 ..< rules.count(&state) do if state.cells[i].kind != .None do add_view(state.cells[i], spot(i))
+		for i in 0 ..< rules.count(&state) do if state.cells[i].kind != .None {
+			add_view(state.cells[i], spot(i))
+			views[len(views) - 1].wide = 0.01
+			views[len(views) - 1].tall = 0.01
+			start(0.3, Appear{}, state.cells[i].id, wait = i / state.width)
+		}
+		middle := Point{f32(state.width - 1), f32(state.height - 1)} / 2
+		start(0.5, Burst{middle, .Rewind, f32(max(state.width, state.height))})
 	}
+}
+
+// What a booster throws, from where it went off.
+@(private = "file")
+Carry :: struct {
+	kind:       rules.Kind,
+	from, last: Point,
+	tick:       int,
+}
+
+// Sends it to a cell that is hit at `tick`, and says how many ticks longer that cell has to wait.
+@(private = "file")
+carried :: proc(c: ^Carry, to: Point, tick: int) -> int {
+	FLIGHT :: 8
+	#partial switch c.kind {
+	case .BeeSwarm:
+		start(TICK * f32(tick + FLIGHT), Flight{from = c.from, to = to, mesh = shape.bees, size = 0.6, arc = 1.2})
+		return FLIGHT
+	case .Genie:
+		start(TICK * f32(tick + FLIGHT), Flight{from = c.from, to = to, mesh = shape.sparkle, size = 0.8, spin = 6, arc = 1.5})
+		return FLIGHT
+	case .MeteorShower:
+		start(TICK * FLIGHT, Flight{from = to + {-2, 6}, to = to, mesh = shape.meteor, size = 0.9}, wait = tick)
+		return FLIGHT
+	case .Boomerang:
+		// One boomerang, from each cell it hits to the next.
+		start(TICK * f32(max(1, tick - c.tick)), Flight{from = c.last, to = to, mesh = shape.boomerang, size = 0.9, spin = 6}, wait = c.tick)
+		c.last, c.tick = to, tick
+	case .RainCloud:
+		return 6 // the drops have to land first
+	}
+	return 0
+}
+
+// How far from `at`, in cells, the blast that is event `n` was felt.
+@(private = "file")
+reach_of :: proc(n: int, at: Point) -> (reach: f32) {
+	for e in events[n + 1:] {
+		if e.kind == .Blast do break
+		if e.kind != .Cleared && e.kind != .Thawed do continue
+		off := spot(int(e.b)) - at
+		reach = max(reach, abs(off.x), abs(off.y))
+	}
+	return
 }
 
 @(private = "file")
@@ -423,16 +520,16 @@ start :: proc(duration: f32, what: type_of(Tween{}.what), id: u32 = 0, wait := 0
 }
 
 @(private = "file")
-clear_tile :: proc(e: rules.Event) {
+clear_tile :: proc(e: rules.Event, later := 0) {
 	v := find(e.a)
-	if v == nil do return
+	if v == nil || v.tile.kind == .Chick do return // a chick leaves by its own leap
 	if v.tile.kind == .Animal do for other in events do if other.kind == .Created {
 		// A big group rushes together to become the booster.
 		start(0.18, Gather{v.at, spot(int(other.a))}, e.a)
 		return
 	}
 	v.face.scared = e.c > 0
-	start(0.12, Pop{away_from_blast(v.at)}, e.a, wait = int(e.c))
+	start(0.12, Pop{away_from_blast(v.at)}, e.a, wait = int(e.c) + later)
 }
 
 // Which way to jump: away from the nearest blast, or either way if there is none beside it.
@@ -466,8 +563,17 @@ on_start :: proc(tw: ^Tween) {
 	#partial switch w in tw.what {
 	case Become:
 		if v := find(tw.id); v != nil {
+			if v.tile.kind == .Gift && w.tile.kind != .Gift {
+				spray(&bits, v.at.x, v.at.y, TILE_COLORS[:], 30, speed = 7, size = 0.2, long = 1.8, life = 0.8)
+			}
+			if w.tile.kind == .Animal do spray(&bits, v.at.x, v.at.y, TILE_COLORS[w.tile.color:][:1], 10, speed = 3, size = 0.2, life = 0.5)
+			if w.tile.kind == .Chick do spray(&bits, v.at.x, v.at.y, SHELL, 14, speed = 4, size = 0.2, life = 0.6)
 			v.tile = w.tile
-			v.ice = 0
+			v.ice = 1 if w.tile.frozen else 0
+			if w.tile.kind == .Animal {
+				v.face = new_face(int(w.tile.color))
+				v.face.frozen = w.tile.frozen
+			}
 			if party_age > 0 {
 				party_shown += 1
 				spray(&sparks, v.at.x, v.at.y, GOLD, 10, speed = 5, size = 0.36, life = 0.5, gravity = 0)
@@ -476,13 +582,35 @@ on_start :: proc(tw: ^Tween) {
 	case Streak:
 		strike(0.03 if party_age > 0 else 0.06, 12)
 	case Burst:
+		burst_start(w)
+	}
+}
+
+@(private = "file")
+burst_start :: proc(w: Burst) {
+	x, y := w.at.x, w.at.y
+	#partial switch w.kind {
+	case .Disco:
 		strike(0.12, 30)
-		if w.kind == .Disco {
-			spray(&sparks, w.at.x, w.at.y, TILE_COLORS[:], 80, speed = 15, size = 0.55, life = 1, gravity = 2)
-		} else {
-			spray(&bits, w.at.x, w.at.y, FIRE, 34, speed = 11, size = 0.26, gravity = 5)
-			spray(&sparks, w.at.x, w.at.y, GOLD, 18, speed = 13, size = 0.5, life = 0.5, gravity = 0)
+		spray(&sparks, x, y, TILE_COLORS[:], 80, speed = 15, size = 0.55, life = 1, gravity = 2)
+	case .Bomb, .Dynamite:
+		strike(0.12, 30)
+		spray(&bits, x, y, FIRE, 34, speed = 5 + 4 * w.reach, size = 0.26, gravity = 5)
+		spray(&sparks, x, y, GOLD, 18, speed = 13, size = 0.5, life = 0.5, gravity = 0)
+	case .RainCloud:
+		for column in 0 ..< state.width do for row in 0 ..< state.height {
+			spray(&bits, f32(column), f32(row) + 0.8, WATER, 2, speed = 0.5, size = 0.1, life = 0.45, gravity = 14, long = 3, spread = 0.5)
 		}
+	case .Parade:
+		spray(&bits, x, y, TILE_COLORS[:], 40, speed = 9, size = 0.2, long = 1.8, life = 0.9)
+	case .Tornado:
+		for row in 0 ..< state.height do spray(&sparks, x, f32(row), WATER, 8, speed = 5, size = 0.35, life = 0.5, gravity = 0)
+	case .Rewind:
+		spray(&sparks, x, y, WATER, 40, speed = 8, size = 0.5, life = 0.6, gravity = 0, spread = w.reach / 2)
+	case .Genie:
+		spray(&sparks, x, y, GOLD, 30, speed = 5, size = 0.45, life = 0.8, gravity = -3)
+	case .BeeSwarm, .MeteorShower, .Boomerang, .Paintbrush:
+		spray(&sparks, x, y, GOLD, 8, speed = 4, size = 0.3, life = 0.4, gravity = 0)
 	}
 }
 
@@ -651,8 +779,25 @@ board_put :: proc(at_rest: Place, now: f64) {
 				put(.Glow, shape.chip, scaled(moved(board, p.x, p.y, 2), long, thin, 1), linear(0xfff2b0, 0.9 * (1 - k * k)))
 			}
 		case Burst:
-			size := 0.2 + k * (6 if w.kind == .Disco else 2.2)
-			put(.Glow, shape.ring, scaled(moved(board, w.at.x, w.at.y, 2), size, size, 1), linear(0xfff2b0, 0.9 * (1 - k)))
+			// The ring is one cell in radius. A black hole and a rewind draw theirs inwards.
+			size := 0.2 + k * (6 if w.kind == .Disco else w.reach + 0.9)
+			if w.kind == .None || w.kind == .Rewind do size = 0.2 + (1 - k) * (w.reach + 0.9)
+			color: u32 = 0xfff2b0
+			#partial switch w.kind {
+			case .None:
+				color = 0x9b5cf0
+				put(.Glow, shape.disc, scaled(moved(board, w.at.x, w.at.y, 2), 0.7, 0.7, 1), linear(0x05010f, 0.85 * (1 - k * k)))
+			case .RainCloud, .Tornado, .Rewind:
+				color = 0x4cc3ff
+			}
+			put(.Glow, shape.ring, scaled(moved(board, w.at.x, w.at.y, 2), size, size, 1), linear(color, 0.9 * (1 - k)))
+		case Flight:
+			p := w.from + (w.to - w.from) * k
+			p.y += w.arc * math.sin(k * math.PI)
+			put(.Free, w.mesh, scaled(turned(moved(board, p.x, p.y, 3), w.spin * k * math.PI), w.size, w.size, w.size))
+		case Popup:
+			at := moved(board, w.at.x, w.at.y + ease_out_back(min(1, k * 2)), 4)
+			text(.Free, at, w.chars, 0.9 * (1 - k * k * k), 0xffe75e)
 		}
 	}
 	put_particles(board)
@@ -683,13 +828,20 @@ put_hint :: proc(v: View, at: Place, now: f64) {
 
 	size := 0.48 * max(0.01, pop) * (1 + hop * 0.06)
 	turn := 0 if calm else math.sin(phase * math.PI * 2) * 0.09
-	sticker := shape.sticker_disco
+	sticker: Mesh_Id
 	#partial switch v.hint {
-	case .Rocket:
+	case .Rocket_H:
 		sticker = shape.sticker_rocket
 		turn -= 0.35
 	case .Bomb:
 		sticker = shape.sticker_bomb
+	case .Disco:
+		sticker = shape.sticker_disco
+	case:
+		// The boosters with no sticker of their own show themselves, small.
+		size *= 1.15
+		put_tile(.Tiles, {kind = v.hint, color = v.tile.color}, scaled(turned(moved(at, 0.27, -0.27 + hop * 0.07, 0.7), turn), size, size, size))
+		return
 	}
 	put(.Tiles, sticker, scaled(turned(moved(at, 0.27, -0.27 + hop * 0.07, 0.7), turn), size, size, 1))
 }
@@ -729,7 +881,7 @@ put_tile :: proc(layer: Layer, tile: rules.Tile, at: Place) {
 	case .Tornado:
 		put(layer, shape.tornado, at)
 	case .Paintbrush:
-		put(layer, shape.paintbrush, at)
+		put(layer, shape.paintbrush[tile.color], at)
 	case .RainCloud:
 		put(layer, shape.raincloud, at)
 	case .BeeSwarm:
@@ -739,7 +891,7 @@ put_tile :: proc(layer: Layer, tile: rules.Tile, at: Place) {
 	case .Genie:
 		put(layer, shape.genie, at)
 	case .Parade:
-		put(layer, shape.parade, at)
+		put(layer, shape.parade[tile.color], at)
 	case .Rewind:
 		put(layer, shape.rewind, at)
 	}
@@ -804,6 +956,7 @@ board_settled :: proc() -> bool {
 		v := find(tile.id)
 		if v == nil || (v.ice > 0) != tile.frozen do return false
 		if v.tile.kind != tile.kind || v.tile.color != tile.color do return false
+		if tile.kind == .Animal && (v.face.kind != int(tile.color) || v.face.frozen != tile.frozen) do return false
 		off := v.at - spot(i)
 		if abs(off.x) > 0.001 || abs(off.y) > 0.001 do return false
 	}

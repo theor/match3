@@ -87,12 +87,12 @@ sheet_visuals :: proc() -> (out: [48]Visual, n: int) {
 		{"egg", game.shape.egg},
 		{"boomerang", game.shape.boomerang},
 		{"tornado", game.shape.tornado},
-		{"paintbrush", game.shape.paintbrush},
+		{"paintbrush", game.shape.paintbrush[1]},
 		{"raincloud", game.shape.raincloud},
 		{"bee swarm", game.shape.bees},
 		{"meteor shower", game.shape.meteor},
 		{"genie", game.shape.genie},
-		{"parade", game.shape.parade},
+		{"parade", game.shape.parade[1]},
 		{"rewind", game.shape.rewind},
 	}
 	for r in rest {
