@@ -89,3 +89,20 @@ enable_all :: proc() {
 no_flags :: proc() {
 	active = {}
 }
+// The flags that are on, as a mask of one bit per flag. A hot reload carries the
+// mask across, so a replayed board plays the same as it did before the swap.
+flag_mask :: proc() -> u32 {
+	mask: u32 = 0
+	for i in 0 ..< N_FEATURES {
+		if on(Feature(i)) do mask |= u32(1) << u32(i)
+	}
+	return mask
+}
+
+// Turns exactly the flags in the mask on, and no others.
+set_flag_mask :: proc(mask: u32) {
+	active = {}
+	for i in 0 ..< N_FEATURES {
+		if mask & (u32(1) << u32(i)) != 0 do active += {i}
+	}
+}

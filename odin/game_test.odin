@@ -496,3 +496,40 @@ restarting_a_scenario_runs_the_scenario :: proc(t: ^testing.T) {
 	testing.expect(t, practice >= 1, "restart left the practice session")
 	practice = -1
 }
+
+// The hand-off carries the board, the flags and the screen across a reload, and
+// brings a scenario back as the scenario.
+@(test)
+the_hand_off_carries_the_board :: proc(t: ^testing.T) {
+	rules.load_levels()
+	play(1, 7)
+	for i in 0 ..< rules.count(&state) {
+		if rules.can_tap(&state, i) {
+			testing.expect(t, board_tap(i))
+			append(&current.moves, u8(i)) // what the tap proc would have done
+			break
+		}
+	}
+	settle_board(t)
+	testing.expect(t, len(current.moves) == 1)
+	rules.enable_all()
+	buf := make([^]u8, 8192, context.temp_allocator)
+	written := game_export_state(buf, 8192)
+	testing.expect(t, written > 22)
+
+	rules.no_flags()
+	screen = .Map
+	testing.expect(t, game_import_state(buf, written))
+	testing.expect_value(t, screen, Screen.Playing)
+	testing.expect(t, len(current.moves) == 1, "the hand-off lost the board")
+	testing.expect(t, rules.on(.Blowtorch), "the hand-off lost the flags")
+
+	// A scenario in play comes back as the scenario, not as its level.
+	watch_scenario(1)
+	written = game_export_state(buf, 8192)
+	scenario = -1
+	watching = false
+	testing.expect(t, game_import_state(buf, written))
+	testing.expect(t, scenario == 1 && watching, "the hand-off lost the scenario")
+	rules.no_flags()
+}
