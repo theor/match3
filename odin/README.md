@@ -29,7 +29,9 @@ It needs Odin, plus Microsoft's C++ build tools for Windows or [Emscripten](http
 
 Every push to `master` also builds the web page and puts it on GitHub Pages, see [pages.yml](../.github/workflows/pages.yml).
 
-Esc pauses. After opening a chosen level, R starts over, left and right change the level, and S is slow motion.
+Esc pauses. On desktop builds R starts over, left and right change the level, and S opens the
+scenario list at any time; inside the panel, S walks back to the menu. The browser keeps R and the
+arrows for a chosen level. Animation speed lives in the debug menu.
 
 ## Files
 

@@ -199,6 +199,14 @@ debug_type :: proc(ch: u32) {
 	}
 }
 
+// S opens the scenario list, the way the menu's scenarios button does; the
+// keyboard reaches it on desktop builds, and S inside the panel walks back.
+open_scenarios :: proc() {
+	debug_open = true
+	debug_scenarios = true
+	fill_scenario_labels()
+}
+
 debug_key :: proc(code: sapp.Keycode) {
 	#partial switch code {
 	case .BACKSPACE:
@@ -208,6 +216,9 @@ debug_key :: proc(code: sapp.Keycode) {
 		debug_do(.Load_Seed if is_seed else .Watch, 0)
 	case .ESCAPE:
 		debug_do(.Toggle, 0)
+	case .S:
+		// The panel has no field of its own, so S is safe here: back to the menu.
+		if debug_scenarios do debug_do(.Scenario_Back, 0)
 	}
 }
 

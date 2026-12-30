@@ -9,6 +9,7 @@ package game
 import "core:os"
 import "core:testing"
 import "rules"
+import sapp "sokol-odin/sokol/app"
 import clay "clay/bindings/odin/clay-odin"
 
 // For tests that need one certain level, so that changing the real levels can't break them.
@@ -433,4 +434,30 @@ the_scenario_list_lays_out :: proc(t: ^testing.T) {
 	debugging, debug_open = false, false
 	debug_do(.Scenario_Back, 0)
 	screen = .Playing
+}
+
+// The desktop keyboard: S opens the scenario list and S inside it walks back to
+// the menu; the arrows change the level and R starts it over.
+@(test)
+the_keyboard_shortcuts_work :: proc(t: ^testing.T) {
+	rules.load_levels()
+	play(1, 7)
+	key(sapp.Keycode.RIGHT)
+	testing.expect_value(t, current.level, 2)
+	key(sapp.Keycode.LEFT)
+	testing.expect_value(t, current.level, 1)
+	key(sapp.Keycode.R)
+	testing.expect_value(t, current.level, 1)
+
+	key(sapp.Keycode.S)
+	testing.expect(t, debug_open && debug_scenarios, "S did not open the scenario list")
+	debug_key(sapp.Keycode.S)
+	testing.expect(t, !debug_scenarios, "S inside the list did not walk back")
+	debug_do(.Toggle, 0)
+	testing.expect(t, !debug_open)
+
+	key(sapp.Keycode.ESCAPE)
+	testing.expect_value(t, screen, Screen.Paused)
+	key(sapp.Keycode.ESCAPE)
+	testing.expect_value(t, screen, Screen.Playing)
 }

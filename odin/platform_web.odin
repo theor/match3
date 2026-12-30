@@ -46,3 +46,13 @@ platform_store :: proc(text: string) {
 platform_features :: proc(buffer: []u8) -> string {
 	return "" // The web version does not read feature flags yet.
 }
+
+// The browser has no environment of its own to read; see platform_desktop.odin.
+platform_env_words :: proc(buffer: []u8) -> string {
+	return ""
+}
+
+// The browser has no keyboard shortcuts of its own; see platform_desktop.odin.
+platform_keys :: proc() -> bool {
+	return false
+}

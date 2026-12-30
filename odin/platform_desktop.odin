@@ -76,3 +76,15 @@ join_path :: proc(a, b: string) -> string {
 	copy(out[len(a):], b)
 	return string(out)
 }
+
+// The words can also arrive in the environment, for the hot-reload host, whose
+// library has no args of its own. The browser has no environment to read.
+platform_env_words :: proc(buffer: []u8) -> string {
+	return os.get_env(buffer[:], "ANIMAL_BLAST_WORDS")
+}
+
+// Whether the keyboard shortcuts are always there, as in the desktop program;
+// the browser keeps them for a chosen level.
+platform_keys :: proc() -> bool {
+	return true
+}

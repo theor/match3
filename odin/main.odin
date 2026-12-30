@@ -6,7 +6,6 @@ package game
 
 import "base:runtime"
 import "core:c"
-import "core:os"
 import "core:strings"
 import "rules"
 import sapp "sokol-odin/sokol/app"
@@ -117,7 +116,7 @@ game_setup :: proc() {
 	// A replay code, or a level and maybe a seed, opens that board. Anything else opens the map.
 	// The words can also arrive in the environment, for the hot-reload host, whose
 	// library has no args of its own.
-	words := rules.trim(os.get_env(buffer[:], "ANIMAL_BLAST_WORDS"))
+	words := rules.trim(platform_env_words(buffer[:]))
 	if len(words) == 0 do words = rules.trim(platform_words(buffer[:]))
 	if len(words) >= 5 && words[:5] == "debug" {
 		debugging = true
@@ -440,7 +439,7 @@ game_event :: proc "c" (e: ^sapp.Event) {
 	}
 }
 
-@(private = "file")
+// What a key does outside the board's buttons; the tests reach it too.
 key :: proc(code: sapp.Keycode) {
 	if code == .ESCAPE {
 		#partial switch screen {
@@ -450,7 +449,10 @@ key :: proc(code: sapp.Keycode) {
 			screen = .Playing
 		}
 	}
-	if !trying || screen == .Map do return
+	if screen == .Map do return
+	// On the desktop the shortcuts are always there; the browser keeps them for a
+	// chosen level, as before.
+	if !platform_keys() && !trying do return
 	last := len(rules.levels)
 	#partial switch code {
 	case .R:
@@ -460,7 +462,7 @@ key :: proc(code: sapp.Keycode) {
 	case .RIGHT:
 		play(current.level % last + 1, platform_seed(), true)
 	case .S:
-		speed = 0.15 if speed == 1 else 1
+		open_scenarios()
 	}
 }
 
