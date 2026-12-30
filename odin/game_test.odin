@@ -9,6 +9,7 @@ package game
 import "core:os"
 import "core:testing"
 import "rules"
+import clay "clay/bindings/odin/clay-odin"
 
 // For tests that need one certain level, so that changing the real levels can't break them.
 FIXED_LEVELS :: #load("check/levels.txt", string)
@@ -400,4 +401,36 @@ gifts_and_eggs_work :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, rules.play(&s, 22, nil), "the group beside the egg cannot be tapped")
 	testing.expect(t, s.cells[23].kind == .Chick, "the egg did not hatch")
+}
+
+// The scenario list is laid out by clay: lay it out headless, scroll it with the
+// wheel, and say the rows came back as commands.
+@(test)
+the_scenario_list_lays_out :: proc(t: ^testing.T) {
+	save_beside_the_tests()
+	rules.load_levels()
+	if len(meshes) == 0 do build_shapes()
+	clay_setup()
+	window.pixels = 1
+	window.w, window.h = 520, 400 // short, so the rows do not fit and the list can scroll
+	window.cell = 40
+	window.point = 1 / 40
+	window.across, window.up = 40, 60
+	window.left, window.bottom = -3, -4
+	play(1, 7)
+	debugging, debug_open = true, true
+	debug_do(.Scenarios, 0)
+	put_debug()
+	testing.expect(t, clay_commands > 0, "the list made no commands")
+
+	clay_move_at(200, 200) // the wheel scrolls the container under the pointer
+	clay_scroll(-1)        // the wheel, downwards
+	for _ in 0 ..< 2 do put_debug()
+	data := clay.GetScrollContainerData(clay.ID("scenario-list"))
+	testing.expect(t, data.found, "the list is not a scroll container")
+	testing.expectf(t, data.scrollPosition^[1] < 0, "the list did not scroll: %f", data.scrollPosition^[1])
+
+	debugging, debug_open = false, false
+	debug_do(.Scenario_Back, 0)
+	screen = .Playing
 }

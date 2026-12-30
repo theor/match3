@@ -39,6 +39,7 @@ Esc pauses. After opening a chosen level, R starts over, left and right change t
 | `shapes.odin` | Every shape and letter, built at the start |
 | `draw.odin`, `shader.glsl` | Groups equal shapes, layers, light |
 | `debug.odin` | The debug menu |
+| `clay_ui.odin` | The scenario list's clay bridge: layout, scrolling and drawing |
 | `progress.odin` | Stars and the unfinished board |
 | `bots/`, `balance/` | Players that measure how hard the levels are |
 | `design/` | Scores what might make the levels fun |
@@ -90,7 +91,8 @@ After changing a rule on purpose, the hashes go stale: the test says which hash 
 moves, watches or continues a replay code, plays the test scenarios from `scenarios.txt`, unlocks or erases the progress, and
 changes the animation speed. It also shows
 whether the game so far can be replayed exactly. Type or paste into its text field; in the browser, tapping it asks for the
-text, so it works on phones too.
+text, so it works on phones too. The list of scenarios is laid out with [clay](https://github.com/nicbarker/clay), through
+[clay_ui.odin](clay_ui.odin), so it scrolls on the wheel or on a drag, and is cut to its window.
 
 ## Different from the older version
 

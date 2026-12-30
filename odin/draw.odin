@@ -17,6 +17,8 @@ Layer :: enum u8 {
 	Glow, // see-through things that may leave the board
 	Veil, // covers the game behind a menu
 	Front, // the menu itself
+	Mask, // marks, with the stencil, where the microui menu may draw
+	UI, // the microui menu, only inside the mark
 }
 
 @(private = "file")
@@ -26,6 +28,8 @@ Pass :: enum u8 {
 	Inside_Clear,
 	Solid,
 	Clear,
+	UI_Mark, // writes the stencil where the menu's window is
+	UI, // draws the menu's commands, only where the stencil says so
 }
 
 @(private = "file")
@@ -38,6 +42,8 @@ PASS_OF := [Layer]Pass {
 	.Glow  = .Clear,
 	.Veil  = .Clear,
 	.Front = .Solid,
+	.Mask  = .UI_Mark,
+	.UI    = .UI,
 }
 
 // The top three rows of a matrix. Each call moves, turns or scales what is drawn inside it.
@@ -125,10 +131,24 @@ make_pipeline :: proc(program: sg.Shader, pass: Pass) -> sg.Pipeline {
 		src_factor_alpha = .ONE,
 		dst_factor_alpha = .ONE_MINUS_SRC_ALPHA,
 	}
-	if pass != .Solid && pass != .Clear {
+	switch pass {
+	case .UI_Mark:
+		// Only the stencil is written: the menu's window is marked here with ref 2,
+		// and the UI pass below draws only where the mark is.
+		desc.depth = {compare = .ALWAYS}
+		desc.colors[0].write_mask = .NONE
+		face: sg.Stencil_Face_State = {compare = .ALWAYS, pass_op = .REPLACE}
+		desc.stencil = {enabled = true, front = face, back = face, read_mask = 255, write_mask = 255, ref = 2}
+	case .UI:
+		desc.depth = {compare = .ALWAYS}
 		face: sg.Stencil_Face_State = {compare = .EQUAL}
-		if pass == .Mark do face = {compare = .ALWAYS, pass_op = .REPLACE}
-		desc.stencil = {enabled = true, front = face, back = face, read_mask = 255, write_mask = 255, ref = 1}
+		desc.stencil = {enabled = true, front = face, back = face, read_mask = 255, write_mask = 255, ref = 2}
+	case .Mark, .Inside, .Inside_Clear, .Solid, .Clear:
+		if pass != .Solid && pass != .Clear {
+			face: sg.Stencil_Face_State = {compare = .EQUAL}
+			if pass == .Mark do face = {compare = .ALWAYS, pass_op = .REPLACE}
+			desc.stencil = {enabled = true, front = face, back = face, read_mask = 255, write_mask = 255, ref = 1}
+		}
 	}
 	return sg.make_pipeline(desc)
 }

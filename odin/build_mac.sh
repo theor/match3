@@ -11,6 +11,10 @@ if [ ! -d sokol-odin/sokol ]; then
 	echo "The sokol bindings are missing. Run 'npm run build' once first; it downloads them." >&2
 	exit 1
 fi
+if [ ! -d clay ]; then
+	echo "The clay bindings are missing. Run 'npm run build' once first; it downloads them." >&2
+	exit 1
+fi
 
 odin=${ODIN:-$HOME/odin/dist/odin}
 if [ ! -x "$odin" ]; then

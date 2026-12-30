@@ -7,6 +7,7 @@ import "core:math"
 import "core:strings"
 import "rules"
 import sapp "sokol-odin/sokol/app"
+import clay "clay/bindings/odin/clay-odin"
 
 debugging: bool // whether the menu is offered
 debug_open: bool
@@ -49,7 +50,6 @@ field: [dynamic; 440]u8
 message: string
 
 // The list of scenarios, when it is open instead of the menu.
-@(private = "file")
 debug_scenarios: bool
 @(private = "file")
 scenario_labels: [64]string // "N  name", built once; names point into scenarios.txt
@@ -289,19 +289,114 @@ put_debug_opener :: proc() {
 }
 
 // The list of scenarios: one clickable row each, in the order of scenarios.txt.
-// The row watches the scenario's taps; play starts the current level with the
+// clay lays the rows out, scrolls the list and cuts it to its window; a tap on a
+// row watches the scenario's taps, and play starts the current level with the
 // scenario's boosters on it, to get a feel for them. The one played last is
 // marked, like the level in use is on the menu.
 @(private = "file")
 put_scenarios :: proc() {
 	cursor = {LEFT, 14}
 	choice("back", .Scenario_Back)
-	new_row(10)
-	for i in 0 ..< scenario_count {
-		choice(scenario_labels[i], .Watch_Scenario, i + 1, scenario == i + 1)
-		choice("play", .Practice_Scenario, i + 1)
-		new_row(2)
+
+	area := clay.BoundingBox{
+		x      = (LEFT + window.w / 2) * window.pixels,
+		y      = 60 * window.pixels,
+		width  = (RIGHT - LEFT) * window.pixels,
+		height = (window.h - 66) * window.pixels,
 	}
+	row := 34 * window.pixels
+	round := 10 * window.pixels
+	clay_begin(window.w * window.pixels, window.h * window.pixels, 1.0 / 60)
+	if clay.UI(clay.ID("list-root"))({
+		layout = {
+			// The padding pushes the list into place, so the root must be the
+			// whole way there and back: content box = exactly `area`.
+			sizing = {width = clay.SizingFixed(area.x + area.width), height = clay.SizingFixed(area.y + area.height)},
+			padding = {left = u16(area.x), top = u16(area.y)},
+		},
+	}) {
+		if clay.UI(clay.ID("scenario-list"))({
+			layout = {
+				sizing = {width = clay.SizingGrow({}), height = clay.SizingGrow({})},
+				layoutDirection = .TopToBottom,
+				childGap = 2,
+				padding = clay.PaddingAll(4),
+			},
+			clip = {vertical = true},
+			backgroundColor = clay_color(0xf6f1ff),
+			cornerRadius = clay.CornerRadiusAll(round),
+		}) {
+			for i in 0 ..< scenario_count {
+				on := scenario == i + 1
+				if clay.UI(clay.ID("row", u32(i + 1)))({
+					layout = {
+						sizing = {width = clay.SizingGrow({}), height = clay.SizingFixed(row)},
+						layoutDirection = .LeftToRight,
+						childGap = 6,
+					},
+				}) {
+					if clay.UI(clay.ID("watch", u32(i + 1)))({
+						layout = {
+							// As wide as the name, like the old menu's buttons, so a
+							// long name never runs into play.
+							sizing = {width = clay.SizingFit({}), height = clay.SizingFit({})},
+							padding = clay.PaddingAll(u16(10 * window.pixels)),
+							childAlignment = {x = .Center, y = .Center},
+						},
+						backgroundColor = clay_color(PURPLE if on else 0xe9defc),
+						cornerRadius = clay.CornerRadiusAll(round),
+					}) {
+						clay.Text(scenario_labels[i], clay.TextElementConfig{
+							textColor     = clay_color(WHITE if on else 0x5a2fb0),
+							fontSize      = 9,
+							lineHeight    = 12,
+							wrapMode      = .None, // a row is one line tall, like the old menu's
+							textAlignment = .Center,
+						})
+					}
+					if clay.UI(clay.ID("play", u32(i + 1)))({
+						layout = {
+							sizing = {width = clay.SizingFit({}), height = clay.SizingFit({})},
+							padding = clay.PaddingAll(10),
+							childAlignment = {x = .Center, y = .Center},
+						},
+						backgroundColor = clay_color(0xe9defc),
+						cornerRadius = clay.CornerRadiusAll(round),
+					}) {
+						clay.Text("play", clay.TextElementConfig{
+							textColor     = clay_color(0x5a2fb0),
+							fontSize      = 9,
+							lineHeight    = 12,
+							wrapMode      = .None,
+							textAlignment = .Center,
+						})
+					}
+				}
+			}
+		}
+	}
+	clay_end(1.0 / 60, area)
+}
+
+// The list's buttons are clay elements: a tap over one, without a drag, plays it.
+scenarios_release :: proc(x, y: f32) {
+	for i in 0 ..< scenario_count {
+		watch := clay.GetElementData(clay.ID("watch", u32(i + 1)))
+		if watch.found && in_box(watch.boundingBox, x, y) {
+			debug_do(.Watch_Scenario, i + 1)
+			return
+		}
+		play := clay.GetElementData(clay.ID("play", u32(i + 1)))
+		if play.found && in_box(play.boundingBox, x, y) {
+			debug_do(.Practice_Scenario, i + 1)
+			return
+		}
+	}
+}
+
+@(private = "file")
+in_box :: proc(b: clay.BoundingBox, x, y: f32) -> bool {
+	return x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height
 }
 
 put_debug :: proc() {

@@ -85,6 +85,7 @@ init :: proc "c" () {
 	sg.setup({environment = sglue.environment(), logger = {func = slog.func}})
 	rules.load_levels()
 	draw_setup()
+	clay_setup()
 	calm = platform_calm()
 	seed_chance(platform_seed())
 	buffer: [1024]u8
@@ -327,21 +328,38 @@ event :: proc "c" (e: ^sapp.Event) {
 	context = runtime.default_context()
 	#partial switch e.type {
 	case .MOUSE_DOWN:
-		if e.mouse_button == .LEFT do press(e.mouse_x, e.mouse_y)
+		if e.mouse_button == .LEFT {
+			if debug_open do clay_down_at(e.mouse_x, e.mouse_y)
+			else do press(e.mouse_x, e.mouse_y)
+		}
 	case .MOUSE_MOVE:
-		drag(e.mouse_y)
+		if debug_open do clay_move_at(e.mouse_x, e.mouse_y)
+		else do drag(e.mouse_y)
 	case .MOUSE_UP:
-		if e.mouse_button == .LEFT do release(e.mouse_x, e.mouse_y)
+		if e.mouse_button == .LEFT {
+			if debug_open {
+				// A tap over one of the list's rows plays it; a drag scrolls instead.
+				if clay_up(e.mouse_x, e.mouse_y) && debug_scenarios do scenarios_release(e.mouse_x, e.mouse_y)
+			} else do release(e.mouse_x, e.mouse_y)
+		}
 	case .MOUSE_SCROLL:
-		if screen == .Map && !debug_open do scroll -= e.scroll_y * 40
+		if debug_open do clay_scroll(e.scroll_y)
+		else if screen == .Map do scroll -= e.scroll_y * 40
 	case .TOUCHES_BEGAN:
-		if e.num_touches == 1 do press(e.touches[0].pos_x, e.touches[0].pos_y)
+		if e.num_touches == 1 {
+			if debug_open do clay_down_at(e.touches[0].pos_x, e.touches[0].pos_y)
+			else do press(e.touches[0].pos_x, e.touches[0].pos_y)
+		}
 	case .TOUCHES_MOVED:
-		drag(e.touches[0].pos_y)
+		if debug_open do clay_move_at(e.touches[0].pos_x, e.touches[0].pos_y)
+		else do drag(e.touches[0].pos_y)
 	case .TOUCHES_ENDED:
-		release(e.touches[0].pos_x, e.touches[0].pos_y)
+		if debug_open {
+			if clay_up(e.touches[0].pos_x, e.touches[0].pos_y) && debug_scenarios do scenarios_release(e.touches[0].pos_x, e.touches[0].pos_y)
+		} else do release(e.touches[0].pos_x, e.touches[0].pos_y)
 	case .TOUCHES_CANCELLED:
-		pointer.down = false
+		if debug_open do clay_cancel()
+		else do pointer.down = false
 	case .KEY_DOWN:
 		if debug_open do debug_key(e.key_code)
 		else if !e.key_repeat do key(e.key_code)

@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 
 const SOKOL = { url: 'https://github.com/floooh/sokol-odin.git', commit: '30846b244b6fcfa5f630bca72fa639159d51b35f' }
+const CLAY = { url: 'https://github.com/nicbarker/clay.git', commit: 'e6cc36941ab2af5d81107617039d6f527a1c660b' }
 /** The parts of sokol that the program uses. */
 const PARTS = ['log', 'app', 'gfx', 'glue', 'gl']
 
@@ -53,6 +54,17 @@ function fetchSokol() {
   run(git, ['init', '--quiet'], bindings)
   run(git, ['fetch', '--quiet', '--depth', '1', SOKOL.url, SOKOL.commit], bindings)
   run(git, ['checkout', '--quiet', 'FETCH_HEAD'], bindings)
+}
+
+/** Gets clay, at a fixed version: the layout library the scenario list is drawn with. */
+function fetchClay() {
+  const clay = join(here, 'clay')
+  if (existsSync(clay)) return
+  const git = process.env.GIT ?? 'git'
+  mkdirSync(clay, { recursive: true })
+  run(git, ['init', '--quiet'], clay)
+  run(git, ['fetch', '--quiet', '--depth', '1', CLAY.url, CLAY.commit], clay)
+  run(git, ['checkout', '--quiet', 'FETCH_HEAD'], clay)
 }
 
 function odin(args, command = 'build', folder = '.') {
@@ -106,6 +118,7 @@ function buildWeb() {
     object,
     join(here, 'web/main.c'),
     ...PARTS.map((part) => join(sokol, `c/sokol_${part}.c`)),
+    join(here, 'clay/bindings/odin/clay-odin/wasm/clay.o'),
     '-DIMPL', '-DSOKOL_GLES3', '-DNDEBUG', '-Os', '-flto',
     '-sUSE_WEBGL2=1', '-sFILESYSTEM=0', '-sMALLOC=emmalloc', '-sENVIRONMENT=web',
     '-sSTACK_SIZE=1MB', '-sINITIAL_MEMORY=32MB',
@@ -171,7 +184,10 @@ function translateShader() {
 const [task, ...words] = process.argv.slice(2)
 if (!['run', 'desktop', 'web', 'serve', 'test', 'record', 'balance', 'score', 'shader', 'sheet'].includes(task)) fail('Use: node odin/build.mjs run | desktop | web | serve | test | record | balance | score | shader | sheet')
 mkdirSync(out, { recursive: true })
-if (!['balance', 'score', 'record'].includes(task)) fetchSokol()
+if (!['balance', 'score', 'record'].includes(task)) {
+	fetchSokol()
+	fetchClay()
+}
 if (task === 'balance') measure('balance', words)
 else if (task === 'score') measure('design', words)
 else if (task === 'record') check(['record'])

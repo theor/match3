@@ -1,4 +1,5 @@
 node_modules
 dist
 odin/sokol-odin
+odin/clay
 odin/out
