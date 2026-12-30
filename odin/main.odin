@@ -40,6 +40,8 @@ watch_wait: f32
 
 // A scenario from scenarios.txt, played the way a replay is watched. -1 when there is none.
 scenario: int = -1
+// A scenario played freely, for the feel of its boosters. -1 when there is none.
+practice: int = -1
 scenario_ok: bool
 scenario_verdict: string
 
@@ -151,6 +153,7 @@ open :: proc(level: int, seed: u32, state: rules.State) {
 	screen = .Playing
 	watching = false
 	scenario = -1
+	practice = -1
 	scenario_ok = false
 	scenario_verdict = ""
 	copied = false
@@ -165,10 +168,12 @@ play :: proc(level: int, seed: u32, chosen := false) {
 }
 
 // Starts over what is on screen. A scenario is a board and taps, not a level with
-// a seed, so it runs again when there is one; its placeholder level would only
-// give a random board that looks like the scenario and is not.
+// a seed, so it runs again when there is one; a practice session runs again with
+// its boosters; its placeholder level would only give a random board that looks
+// like the scenario and is not.
 restart :: proc(seed: u32, chosen := false) {
 	if scenario >= 1 do watch_scenario(scenario)
+	else if practice >= 1 do practice_scenario(practice)
 	else do play(current.level, seed, chosen)
 }
 
@@ -325,6 +330,7 @@ practice_scenario :: proc(n: int) -> (ok: bool, detail: string) {
 	}
 	open(level, seed, s)
 	counts = false
+	practice = n
 	return true, ""
 }
 

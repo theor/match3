@@ -485,4 +485,11 @@ restarting_a_scenario_runs_the_scenario :: proc(t: ^testing.T) {
 	watching = false
 	restart(platform_seed(), true)
 	testing.expect(t, !watching, "a level restart should not be a scenario")
+
+	// A practice session restarts with its boosters, not as a plain level.
+	practice_scenario(1)
+	testing.expect(t, practice >= 1)
+	restart(platform_seed(), true)
+	testing.expect(t, practice >= 1, "restart left the practice session")
+	practice = -1
 }
