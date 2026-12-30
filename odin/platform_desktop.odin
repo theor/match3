@@ -50,6 +50,11 @@ platform_store :: proc(text: string) {
 	if os.write_entire_file(next, text) == nil do os.rename(next, path)
 }
 
+// The feature flags to try, as a comma separated list, read from the environment at start.
+platform_features :: proc(buffer: []u8) -> string {
+	return os.get_env(buffer[:], "ANIMAL_BLAST_FEATURES")
+}
+
 // ANIMAL_BLAST_FOLDER keeps the save somewhere else, for tests or a USB stick.
 @(private = "file")
 save_path :: proc() -> (path, folder: string) {

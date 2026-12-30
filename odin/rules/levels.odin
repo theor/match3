@@ -9,13 +9,15 @@ Level :: struct {
 	goals:                 [dynamic; MAX_GOALS]Goal,
 	crates, holes, frozen: Cells,
 	chicks:                Cells,
+	gifts, eggs:           Cells, // need the gift and egg feature flags, see flags.odin
 }
 
 levels: [dynamic; 200]Level
 
 LEVELS_TEXT :: #load("../levels.txt", string)
 
-@(private)
+// The goals in levels.txt and scenarios.txt are written with these names, in
+// this order, which is also the order animals are added.
 ANIMALS := [5]string{"red panda", "cat", "frog", "penguin", "bunny"}
 
 load_levels :: proc(text := LEVELS_TEXT) {
@@ -88,6 +90,10 @@ read_drawing :: proc(level: ^Level, text: string) {
 			case '@':
 				level.chicks += {i}
 				chicks += 1
+			case '&':
+				level.gifts += {i}
+			case '+':
+				level.eggs += {i}
 			case '_':
 				level.holes += {i}
 			case:

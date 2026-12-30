@@ -350,3 +350,54 @@ a_replay_ends_soon_after_its_last_move :: proc(t: ^testing.T) {
 	for ; screen == .Playing && frames < 600; frames += 1 do advance(1.0 / 60)
 	testing.expectf(t, frames < 60, "it took %d frames", frames)
 }
+
+// Every feature flag on: the same taps on the same level give the same board
+// twice. The rules only, no board. See rules/flags.odin.
+@(test)
+feature_flags_are_deterministic :: proc(t: ^testing.T) {
+	defer rules.no_flags()
+	rules.enable_all()
+	rules.load_levels(FIXED_LEVELS)
+	luck: u32 = 987654321
+	for li in 0 ..< len(rules.levels) {
+		first := rules.create(&rules.levels[li], 424242)
+		second := rules.create(&rules.levels[li], 424242)
+		for _ in 0 ..< 300 {
+			if first.status != .Playing do break
+			luck = luck * 1103515245 + 12345
+			cell := int(u32(u64(luck) * u64(rules.count(&first)) >> 32))
+			rules.play(&first, cell, nil)
+			rules.play(&second, cell, nil)
+		}
+		testing.expectf(t, rules.hash(&first) == rules.hash(&second), "level %d played differently twice", li)
+	}
+}
+
+// A gift pops a booster when tapped, and an egg hatches into a chick when a
+// group clearing beside it is done.
+@(test)
+gifts_and_eggs_work :: proc(t: ^testing.T) {
+	defer rules.no_flags()
+	rules.enable("gift")
+	rules.enable("egg")
+	rules.load_levels("level Gifts: 2 animals, 30 moves, cat 10\n&....+\n......\n..@...\n......\n")
+	s := rules.create(&rules.levels[0], 9)
+	testing.expect(t, s.cells[18].kind == .Gift, "the gift is not where the drawing puts it")
+	testing.expect(t, s.cells[23].kind == .Egg, "the egg is not where the drawing puts it")
+	testing.expect(t, rules.play(&s, 18, nil), "the gift cannot be tapped")
+	testing.expect(t, s.cells[18].kind == .Rocket_H, "the gift popped something else")
+	// A group of three beside the egg, with its neighbours kept a different
+	// colour, so the group is exactly these three and the chick stays put.
+	for i in ([3]int{16, 21, 22}) {
+		s.cells[i].kind = .Animal
+		s.cells[i].color = 0
+		s.cells[i].frozen = false
+	}
+	for i in ([4]int{10, 15, 17, 20}) {
+		s.cells[i].kind = .Animal
+		s.cells[i].color = 1
+		s.cells[i].frozen = false
+	}
+	testing.expect(t, rules.play(&s, 22, nil), "the group beside the egg cannot be tapped")
+	testing.expect(t, s.cells[23].kind == .Chick, "the egg did not hatch")
+}

@@ -43,3 +43,6 @@ platform_load :: proc(buffer: []u8) -> string {
 platform_store :: proc(text: string) {
 	web_store(raw_data(text), c.int(len(text)))
 }
+platform_features :: proc(buffer: []u8) -> string {
+	return "" // The web version does not read feature flags yet.
+}

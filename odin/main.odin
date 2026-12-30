@@ -82,6 +82,12 @@ init :: proc "c" () {
 	calm = platform_calm()
 	seed_chance(platform_seed())
 	buffer: [1024]u8
+	// Feature flags to try, for boosters that are not in the game yet, see rules/flags.odin.
+	rest := platform_features(buffer[:])
+	for len(rest) > 0 {
+		name := rules.trim(rules.cut(&rest, ','))
+		if len(name) > 0 do rules.enable(name)
+	}
 	progress = read_save(platform_load(buffer[:]))
 
 	// A replay code, or a level and maybe a seed, opens that board. Anything else opens the map.

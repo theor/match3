@@ -7,6 +7,8 @@ Crates, ice and chicks become goals by themselves. The last line of a drawing is
 
   .  an animal      *  a frozen animal      #  a crate      _  not part of the board
   @  a chick, rescued when it lands on the lowest cell of its column. Nothing else clears it.
+  &  a gift box, and + an egg: both need their feature flag on, see flags.odin. A gift pops out
+      a booster when tapped. An egg hatches into a chick when a group clearing beside it is done.
 
 level First steps: 4 animals, 16 moves, red panda 20, cat 20
 ........

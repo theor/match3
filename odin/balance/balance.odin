@@ -7,6 +7,8 @@
 //   --mcts N        play with the strongest bot, spending N try-outs on each move: fewer is a weaker player
 //   --target P      suggest the move limit that lets the bot win P% of its games; it plays with --mcts 300
 //                   unless told otherwise. 87-75 slides from the first level given to the last
+//   --feature NAME  turn a feature flag on, to measure the levels with that booster; a comma
+//                   separated list, or "all" for every one. The names are in rules/flags.odin
 //   --apply         write the suggestions to levels.txt, for the levels given by number
 package balance
 
@@ -176,6 +178,18 @@ read_options :: proc(args: []string) -> (options: Options) {
 			target, ok := read_target(value)
 			if !ok do stop("--target needs a percentage from 1 to 99, or two such as 87-75, not", value)
 			options.target = target
+			a += 1
+		case "--feature":
+			rest := value
+			if rest == "all" {
+				rules.enable_all()
+			} else {
+				for len(rest) > 0 {
+					name := rules.trim(rules.cut(&rest, ','))
+					if len(name) == 0 do continue
+					if !rules.enable(name) do stop(fmt.tprintf("--feature needs a name from rules/flags.odin, or all, not"), name)
+				}
+			}
 			a += 1
 		case "--apply":
 			options.apply = true

@@ -22,14 +22,31 @@ Kind :: enum u8 {
 	Disco,
 	Crate,
 	Chick, // falls like an animal, but nothing clears it. It is rescued when it lands on the lowest cell of its column.
+
+	// Boosters behind feature flags, see flags.odin. Their values stay the same
+	// whatever the flags say, and none of them appears while its flag is off.
+	Blowtorch,
+	Dynamite,
+	Hourglass,
+	Gift,
+	Egg, // falls like an animal. A group clearing beside it hatches it into a chick.
+	Boomerang,
+	Tornado,
+	Paintbrush,
+	RainCloud,
+	BeeSwarm,
+	MeteorShower,
+	Genie,
+	Parade,
+	Rewind,
 }
 
 Tile :: bit_field u32 {
-	kind:   Kind | 3,
+	kind:   Kind | 5,
 	color:  u32  | 3,
 	// An animal in ice: the first blast only thaws it. It falls like any other.
 	frozen: bool | 1,
-	id:     u32  | 25,
+	id:     u32  | 23,
 }
 
 // What a goal counts: an animal's colour, or one of these.
@@ -61,6 +78,9 @@ Event_Kind :: enum u32 {
 	Shuffled, // id, index
 	Rescued, // id, index. Another Fall_Begin follows.
 	Rocket_Given, // index, tile
+	Moves_Given, // index, amount. The hourglass gives moves back.
+	Swapped, // id, index. The tornado puts a tile somewhere else at once.
+	Rewound, // index. The rewind put the whole board back; show the board the rules hold.
 }
 Event :: struct {
 	kind:    Event_Kind,
@@ -81,6 +101,16 @@ Booster :: enum u8 {
 	Disco,
 }
 
+// What a move started from, so the rewind booster can put the board back.
+Rewind :: struct {
+	valid:      bool,
+	cells:      [MAX_CELLS]Tile,
+	goals:      [MAX_GOALS]Goal,
+	goal_count: u32,
+	moves_left: u32,
+	rng, next_id: u32,
+}
+
 State :: struct {
 	rng, next_id:  u32,
 	width, height: int,
@@ -90,10 +120,59 @@ State :: struct {
 	goals:         [dynamic; MAX_GOALS]Goal,
 	holes:         Cells, // not part of the board
 	cells:         [MAX_CELLS]Tile, // row by row from the bottom: index = y * width + x
+	rewind:        Rewind, // filled before every move, for the rewind booster
 }
 
-is_booster :: proc(t: Tile) -> bool {
+// The four boosters that merge when they touch.
+merging :: proc(t: Tile) -> bool {
 	return t.kind >= .Rocket_H && t.kind <= .Disco
+}
+
+// Tappable: the four above, and the new ones whose flag is on.
+is_booster :: proc(t: Tile) -> bool {
+	if merging(t) do return true
+	return kind_is_booster(t.kind)
+}
+
+// Whether a kind is one of the new boosters, and its flag is on.
+kind_is_booster :: proc(kind: Kind) -> bool {
+	#partial switch kind {
+	case .Blowtorch:
+		return on(.Blowtorch)
+	case .Dynamite:
+		return on(.Dynamite)
+	case .Hourglass:
+		return on(.Hourglass)
+	case .Gift:
+		return on(.Gift)
+	case .Boomerang:
+		return on(.Boomerang)
+	case .Tornado:
+		return on(.Tornado)
+	case .Paintbrush:
+		return on(.Paintbrush)
+	case .RainCloud:
+		return on(.RainCloud)
+	case .BeeSwarm:
+		return on(.BeeSwarm)
+	case .MeteorShower:
+		return on(.MeteorShower)
+	case .Genie:
+		return on(.Genie)
+	case .Parade:
+		return on(.Parade)
+	case .Rewind:
+		return on(.Rewind)
+	case:
+		return false // The egg is not a booster: only a group clearing beside it hatches it.
+	}
+}
+
+// Whether a group of cells holds any of these, for levels that place new tiles.
+@(private)
+any_of :: proc(set: Cells) -> bool {
+	for i in 0 ..< MAX_CELLS do if i in set do return true
+	return false
 }
 
 booster_for :: proc(group_size: int) -> Booster {
@@ -108,9 +187,10 @@ booster_for :: proc(group_size: int) -> Booster {
 	return .None
 }
 
-// Whether two touching tiles belong to the same group.
+// Whether two touching tiles belong to the same group. Only the four merge when
+// they touch; the new boosters are tapped on their own.
 joins :: proc(a, b: Tile) -> bool {
-	if is_booster(a) do return is_booster(b)
+	if merging(a) do return merging(b)
 	return a.kind == .Animal && b.kind == .Animal && a.color == b.color
 }
 
@@ -138,6 +218,10 @@ create :: proc(level: ^Level, seed: u32) -> (s: State) {
 	s.holes = level.holes
 	for i in 0 ..< count(&s) do if i in level.crates do s.cells[i] = new_tile(&s, .Crate, 0)
 	for i in 0 ..< count(&s) do if i in level.chicks do s.cells[i] = new_tile(&s, .Chick, 0)
+	assert(on(.Gift) || !any_of(level.gifts), "a level places gift boxes, so the gift feature has to be on")
+	assert(on(.Egg) || !any_of(level.eggs), "a level places eggs, so the egg feature has to be on")
+	for i in 0 ..< count(&s) do if i in level.gifts do s.cells[i] = new_tile(&s, .Gift, 0)
+	for i in 0 ..< count(&s) do if i in level.eggs do s.cells[i] = new_tile(&s, .Egg, 0)
 	for i in 0 ..< count(&s) {
 		if s.cells[i].kind != .None || i in s.holes do continue
 		s.cells[i] = new_tile(&s, .Animal, random_int(&s, s.colors))
@@ -242,6 +326,9 @@ play :: proc(s: ^State, index: int, log: ^Log) -> bool {
 // The first half of a move: everything that clears. All goal progress happens here, except rescues.
 // Only for a cell that can be tapped.
 blast :: proc(s: ^State, index: int, log: ^Log) {
+	// The rewind booster needs the board as it was before this move. A rewind tap
+	// is not saved itself, so it undoes the move before it.
+	if on(.Rewind) && s.cells[index].kind != .Rewind do snapshot(s)
 	s.moves_left -= 1
 	if is_booster(s.cells[index]) do fire(s, index, log)
 	else do clear_group(s, index, log)
@@ -302,6 +389,18 @@ clear_group :: proc(s: ^State, index: int, log: ^Log) {
 		for n in near do if s.cells[n].kind == .Crate do add(&crates, n)
 	}
 
+	// What the group touches, before anything thaws or breaks, for the boosters
+	// that answer an obstacle.
+	touches_ice, touches_crates: bool
+	for cell in group.cells {
+		i := int(cell)
+		if s.cells[i].frozen do touches_ice = true
+		for n in neighbors(s, i) {
+			if s.cells[n].frozen do touches_ice = true
+			if s.cells[n].kind == .Crate do touches_crates = true
+		}
+	}
+
 	// Frozen animals only thaw, and don't count towards a booster.
 	cleared := 0
 	at := 0 // the tapped cell, or the nearest one that wasn't frozen
@@ -317,17 +416,40 @@ clear_group :: proc(s: ^State, index: int, log: ^Log) {
 	}
 	for i in crates.cells do emit(log, .Cleared, remove(s, int(i)).id, int(i), 1)
 
+	// An egg beside a cleared group hatches into a chick.
+	if on(.Egg) {
+		hatched: bool
+		for cell in group.cells {
+			for n in neighbors(s, int(cell)) {
+				if s.cells[n].kind != .Egg do continue
+				if !hatched {
+					emit(log, .Transform_Begin)
+					hatched = true
+				}
+				tile := &s.cells[n]
+				tile.kind = .Chick
+				emit(log, .Transformed, u32(n), int(transmute(u32)tile^))
+			}
+		}
+	}
+
 	kind: Kind
 	switch booster_for(cleared) {
 	case .None:
 		return
 	case .Rocket:
 		kind = random_rocket(s)
+		if on(.Blowtorch) && touches_ice {
+			kind = .Blowtorch
+		} else if on(.Dynamite) && touches_crates {
+			kind = .Dynamite
+		}
 	case .Bomb:
 		kind = .Bomb
 	case .Disco:
 		kind = .Disco
 	}
+	if on(.Hourglass) && cleared >= 12 do kind = .Hourglass
 	s.cells[at] = new_tile(s, kind, color)
 	emit(log, .Created, u32(at), int(transmute(u32)s.cells[at]))
 }
@@ -481,6 +603,35 @@ blast_square :: proc(f: ^Firing, x, y, radius, tick: int) {
 
 @(private)
 fire :: proc(s: ^State, index: int, log: ^Log) {
+	kind := s.cells[index].kind
+	if on(.Hourglass) && kind == .Hourglass {
+		// Five moves back, and nothing cleared.
+		emit(log, .Cleared, s.cells[index].id, index, 0)
+		remove(s, index)
+		s.moves_left += 5
+		emit(log, .Moves_Given, u32(index), 5, 0)
+		return
+	}
+	if on(.Gift) && kind == .Gift {
+		// Pops out a booster from the gift pool, and keeps its place and its id.
+		pool, n := gift_pool()
+		popped := pool[random_int(s, u32(n))]
+		tile := &s.cells[index]
+		tile.kind = popped
+		if popped == .Paintbrush do tile.color = random_int(s, s.colors)
+		emit(log, .Transformed, u32(index), int(transmute(u32)tile^))
+		return
+	}
+	if on(.Rewind) && kind == .Rewind {
+		if s.rewind.valid {
+			emit(log, .Rewound, u32(index), 0, 0)
+			restore(s)
+		} else {
+			emit(log, .Cleared, s.cells[index].id, index, 0) // nothing to undo yet: the tile is spent anyway
+			remove(s, index)
+		}
+		return
+	}
 	f := Firing {
 		s   = s,
 		log = log,
@@ -489,6 +640,61 @@ fire :: proc(s: ^State, index: int, log: ^Log) {
 	if len(group.cells) == 1 do hit(&f, index, 0)
 	else do merge(&f, index, &group)
 	go_off(&f)
+}
+
+// One row of the gift pool: a feature flag and the kind it turns on.
+@(private)
+Gift_Row :: struct {
+	feature: Feature,
+	kind:    Kind,
+}
+
+// What a gift box can pop out: the boosters that no group makes.
+@(private)
+GIFT_POOL :: [9]Gift_Row{
+	{.Boomerang, .Boomerang}, {.Tornado, .Tornado}, {.Paintbrush, .Paintbrush},
+	{.RainCloud, .RainCloud}, {.BeeSwarm, .BeeSwarm}, {.MeteorShower, .MeteorShower},
+	{.Genie, .Genie}, {.Parade, .Parade}, {.Rewind, .Rewind},
+}
+
+@(private)
+gift_pool :: proc() -> (kinds: [9]Kind, n: int) {
+	for row in GIFT_POOL do if on(row.feature) {
+		kinds[n] = row.kind
+		n += 1
+	}
+	if n == 0 {
+		kinds[0] = .Rocket_H // a gift with no flags on still pops something
+		n = 1
+	}
+	return
+}
+
+// ---------- The rewind booster ----------
+
+// Remembers the board as it is now.
+@(private)
+snapshot :: proc(s: ^State) {
+	s.rewind.valid = true
+	s.rewind.cells = s.cells
+	s.rewind.goal_count = u32(len(s.goals))
+	for i in 0 ..< len(s.goals) do s.rewind.goals[i] = s.goals[i]
+	s.rewind.moves_left = s.moves_left
+	s.rewind.rng = s.rng
+	s.rewind.next_id = s.next_id
+}
+
+// Puts the board back the way the last snapshot found it. The move that taps
+// rewind still costs its move, and the snapshot is spent.
+@(private)
+restore :: proc(s: ^State) {
+	snap := s.rewind // a copy, because the board below is written over the snapshot
+	s.cells = snap.cells
+	for i in 0 ..< int(snap.goal_count) do s.goals[i] = snap.goals[i]
+	s.moves_left = snap.moves_left - 1
+	s.rng = snap.rng
+	s.next_id = snap.next_id
+	s.rewind.valid = false
 }
 
 // Sets off the boosters in these cells one after the other, and drops what is above. Not a move, only a show for after a win.
@@ -521,28 +727,256 @@ go_off :: proc(f: ^Firing) {
 			for i in 0 ..< count(s) {
 				if s.cells[i].kind == .Animal && s.cells[i].color == b.tile.color do hit(f, i, b.tick + 1)
 			}
+		case .Blowtorch:
+			blowtorch(f, x, y, b.tick)
+		case .Dynamite:
+			blast_square(f, x, y, 1, b.tick)
+		case .Boomerang:
+			boomerang(f, b.index, b.tick)
+		case .Tornado:
+			tornado(f, b.index, b.tick)
+		case .Paintbrush:
+			paint(f, b.index, b.tile.color, b.tick)
+		case .RainCloud:
+			rain(f, b.index, b.tick)
+		case .BeeSwarm:
+			bees(f, b.index, b.tick)
+		case .MeteorShower:
+			meteors(f, b.index, b.tick)
+		case .Genie:
+			genie(f, b.index, b.tick)
+		case .Parade:
+			parade(f, b.index, b.tile.color, b.tick)
 		}
 	}
 }
 
-// Touching boosters merge: the strongest two decide what happens.
+// ---------- The boosters behind feature flags, see flags.odin ----------
+
+// Heat melts the ice in a row and a column, and clears nothing else.
+@(private)
+blowtorch :: proc(f: ^Firing, x, y, tick: int) {
+	s := f.s
+	emit(f.log, .Blast, u32(Kind.Blowtorch), y * s.width + x, tick)
+	for k in 0 ..< s.width do melt(s, y * s.width + k, tick + abs(k - x), f.log)
+	for k in 0 ..< s.height do melt(s, k * s.width + x, tick + abs(k - y), f.log)
+}
+
+// Flies the rim of the board, clockwise from the top left, skipping holes.
+@(private)
+boomerang :: proc(f: ^Firing, index, tick: int) {
+	s := f.s
+	emit(f.log, .Blast, u32(Kind.Boomerang), index, tick)
+	w, h, k := s.width, s.height, tick
+	for xx in 0 ..< w {
+		if i := (h - 1) * w + xx; i not_in s.holes { hit(f, i, k); k += 1 }
+	}
+	for yy := h - 2; yy >= 0; yy -= 1 {
+		if i := yy * w + w - 1; i not_in s.holes { hit(f, i, k); k += 1 }
+	}
+	for xx := w - 2; xx >= 0; xx -= 1 {
+		if i := xx; i not_in s.holes { hit(f, i, k); k += 1 }
+	}
+	for yy := 1; yy < h - 1; yy += 1 {
+		if i := yy * w; i not_in s.holes { hit(f, i, k); k += 1 }
+	}
+}
+
+// Swaps the tapped column with the column nearest a side, or with the other
+// side when the tap is already on one. Rows where either cell is empty are
+// left alone: the tap itself left a gap, and the fall fills it.
+@(private)
+tornado :: proc(f: ^Firing, index, tick: int) {
+	s := f.s
+	x := index % s.width
+	emit(f.log, .Blast, u32(Kind.Tornado), index, tick)
+	side := 0 if 2 * x <= s.width - 1 else s.width - 1
+	if side == x do side = s.width - 1 - x
+	for y in 0 ..< s.height {
+		a, b := y * s.width + x, y * s.width + side
+		if a in s.holes || b in s.holes do continue
+		if s.cells[a].kind == .None || s.cells[b].kind == .None do continue
+		s.cells[a], s.cells[b] = s.cells[b], s.cells[a]
+		emit(f.log, .Swapped, s.cells[a].id, a)
+		emit(f.log, .Swapped, s.cells[b].id, b)
+	}
+}
+
+// Every animal of the brush's colour turns into the next colour.
+@(private)
+paint :: proc(f: ^Firing, index: int, color: u32, tick: int) {
+	s := f.s
+	emit(f.log, .Blast, u32(Kind.Paintbrush), index, tick)
+	target := (color + 1) % s.colors
+	emit(f.log, .Transform_Begin)
+	for i in 0 ..< count(s) {
+		if s.cells[i].kind == .Animal && s.cells[i].color == color {
+			s.cells[i].color = target
+			emit(f.log, .Transformed, u32(i), int(transmute(u32)s.cells[i]))
+		}
+	}
+}
+
+// Melts every speck of ice on the board.
+@(private)
+rain :: proc(f: ^Firing, index, tick: int) {
+	s := f.s
+	emit(f.log, .Blast, u32(Kind.RainCloud), index, tick)
+	for i in 0 ..< count(s) do melt(s, i, tick + 1, f.log)
+}
+
+// Stings every third animal of the colour seen most, in board order.
+@(private)
+bees :: proc(f: ^Firing, index, tick: int) {
+	s := f.s
+	emit(f.log, .Blast, u32(Kind.BeeSwarm), index, tick)
+	seen: [8]u32
+	for i in 0 ..< count(s) {
+		if s.cells[i].kind == .Animal do seen[s.cells[i].color] += 1
+	}
+	best: u32
+	for c in u32(1) ..< s.colors do if seen[c] > seen[best] do best = c
+	marked: u32
+	for i in 0 ..< count(s) {
+		if s.cells[i].kind != .Animal || s.cells[i].color != best do continue
+		if marked % 3 == 2 do hit(f, i, tick + 1)
+		marked += 1
+	}
+}
+
+// Five single-cell blasts at random cells of the board.
+@(private)
+meteors :: proc(f: ^Firing, index, tick: int) {
+	s := f.s
+	emit(f.log, .Blast, u32(Kind.MeteorShower), index, tick)
+	spot: [MAX_CELLS]int
+	n: int
+	for i in 0 ..< count(s) {
+		if i not_in s.holes {
+			spot[n] = i
+			n += 1
+		}
+	}
+	for k in 0 ..< 5 do hit(f, spot[random_int(s, u32(n))], tick + 2 + 2 * k)
+}
+
+// Grants the biggest wish the board asks for: ice melted, crates broken, or a
+// chick carried straight home. Ties go to ice, then crates, then chicks.
+@(private)
+genie :: proc(f: ^Firing, index, tick: int) {
+	s := f.s
+	emit(f.log, .Blast, u32(Kind.Genie), index, tick)
+	ice, crates, chicks: u32
+	for i in 0 ..< count(s) {
+		if s.cells[i].frozen do ice += 1
+		if s.cells[i].kind == .Crate do crates += 1
+		if s.cells[i].kind == .Chick do chicks += 1
+	}
+	if ice > 0 && ice >= crates && ice >= chicks {
+		for i in 0 ..< count(s) do melt(s, i, tick + 1, f.log)
+	} else if crates > 0 && crates >= chicks {
+		for i in 0 ..< count(s) do if s.cells[i].kind == .Crate do hit(f, i, tick + 1)
+	} else if chicks > 0 {
+		for i in 0 ..< count(s) {
+			if s.cells[i].kind == .Chick {
+				tile := remove(s, i)
+				emit(f.log, .Rescued, tile.id, i)
+				emit(f.log, .Cleared, tile.id, i, tick + 1)
+				break
+			}
+		}
+	}
+}
+
+// Every animal of the tapped colour marches off the board, in board order.
+@(private)
+parade :: proc(f: ^Firing, index: int, color: u32, tick: int) {
+	s := f.s
+	emit(f.log, .Blast, u32(Kind.Parade), index, tick)
+	step: u32
+	for i in 0 ..< count(s) {
+		if s.cells[i].kind == .Animal && s.cells[i].color == color {
+			hit(f, i, tick + 1 + int(step))
+			step += 1
+		}
+	}
+}
+
+// Swallows the eight neighbours, and blows wider for what it ate: one more
+// ring for every three tiles. Ice takes the blast and thaws instead.
+@(private)
+black_hole :: proc(f: ^Firing, x, y, tick: int) {
+	s := f.s
+	eaten: u32
+	for dy in -1 ..= 1 {
+		for dx in -1 ..= 1 {
+			if dx == 0 && dy == 0 do continue
+			xx, yy := x + dx, y + dy
+			if xx < 0 || xx >= s.width || yy < 0 || yy >= s.height do continue
+			i := yy * s.width + xx
+			t := s.cells[i]
+			if t.kind == .None || t.kind == .Chick do continue
+			if t.frozen {
+				thaw(s, i, tick, f.log)
+				continue
+			}
+			emit(f.log, .Cleared, remove(s, i).id, i, tick)
+			eaten += 1
+		}
+	}
+	blast_square(f, x, y, 1 + int(eaten / 3), tick + 1)
+}
+
+@(private)
+melt :: proc(s: ^State, i, tick: int, log: ^Log) {
+	if s.cells[i].frozen do thaw(s, i, tick, log)
+}
+
+// Touching boosters merge: the strongest two decide what happens, and three of
+// a kind, or four mixed, do something new when those flags are on.
 @(private)
 merge :: proc(f: ^Firing, index: int, group: ^Group) {
 	s := f.s
 	x, y := index % s.width, index / s.width
-	discos, bombs: int
+	discos, bombs, rockets, total: int
 	disco_color: u32
+	rocket_at: [MAX_CELLS]int
 	for cell in group.cells {
 		i := int(cell)
 		tile := remove(s, i)
 		emit(f.log, .Cleared, tile.id, i, 0)
+		total += 1
 		if tile.kind == .Bomb do bombs += 1
+		if tile.kind == .Rocket_H || tile.kind == .Rocket_V {
+			rocket_at[rockets] = i
+			rockets += 1
+		}
 		if tile.kind != .Disco do continue
 		if discos == 0 do disco_color = tile.color
 		discos += 1
 	}
 
 	switch {
+	case on(.Finale) && discos >= 3:
+		// The whole board, and every ice and crate on it, counted on the way.
+		emit(f.log, .Blast, u32(Kind.Disco), index, 1)
+		for i in 0 ..< count(s) {
+			tick := 1 + max(abs(i % s.width - x), abs(i / s.width - y))
+			if s.cells[i].kind == .None || s.cells[i].kind == .Chick do continue
+			if s.cells[i].frozen do thaw(s, i, tick, f.log)
+			emit(f.log, .Cleared, remove(s, i).id, i, tick)
+		}
+	case on(.BigBang) && bombs >= 3:
+		blast_square(f, x, y, 3, 1)
+	case on(.Storm) && rockets >= 3:
+		// Every rocket of the cluster fires its own row and column.
+		for k in 0 ..< rockets {
+			i := rocket_at[k]
+			blast_row(f, i % s.width, i / s.width, 1)
+			blast_column(f, i % s.width, i / s.width, 1)
+		}
+	case on(.BlackHole) && total >= 4:
+		black_hole(f, x, y, 1)
 	case discos >= 2:
 		emit(f.log, .Blast, u32(Kind.Disco), index, 1)
 		for i in 0 ..< count(s) {

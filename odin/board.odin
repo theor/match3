@@ -399,10 +399,21 @@ begin_step :: proc() {
 		// After a moment to read why.
 		if step != .Shuffle do continue
 		if v := find(e.a); v != nil do start(0.45, Slide{v.at, spot(int(e.b))}, e.a, wait = 12)
+	case .Swapped:
+		if step != .Fall do continue
+		// The tornado traded two tiles' places. Show them there at once, before
+		// the falls of this move are measured from where they stand.
+		if v := find(e.a); v != nil do v.at = spot(int(e.b))
 	case .Rocket_Given:
 		if step != .Shuffle do continue
 		tile := transmute(rules.Tile)e.b
 		start(0.3, Become{tile}, tile.id, wait = 24)
+	case .Rewound:
+		if step != .Transform do continue
+		// The board went back the way it was: show the board the rules now hold, at once.
+		clear(&tweens)
+		clear(&views)
+		for i in 0 ..< rules.count(&state) do if state.cells[i].kind != .None do add_view(state.cells[i], spot(i))
 	}
 }
 
@@ -701,6 +712,37 @@ put_tile :: proc(layer: Layer, tile: rules.Tile, at: Place) {
 		put(layer, shape.crate, at)
 	case .Chick:
 		put(layer, shape.chick, at)
+
+	// Placeholder shapes for the boosters behind feature flags, see flags.odin.
+	// Their own art comes later.
+	case .Blowtorch:
+		put(layer, shape.arrow, at)
+	case .Dynamite:
+		put(layer, shape.bomb, at)
+	case .Hourglass:
+		put(layer, shape.star, at)
+	case .Gift:
+		put(layer, shape.crate, at)
+	case .Egg:
+		put(layer, shape.chick, at)
+	case .Boomerang:
+		put(layer, shape.ring, at)
+	case .Tornado:
+		put(layer, shape.disc, at)
+	case .Paintbrush:
+		put(layer, shape.disco[tile.color], at)
+	case .RainCloud:
+		put(layer, shape.chip, at)
+	case .BeeSwarm:
+		put(layer, shape.sparkle, at)
+	case .MeteorShower:
+		put(layer, shape.bit, at)
+	case .Genie:
+		put(layer, shape.star, at)
+	case .Parade:
+		put(layer, shape.animal[tile.color], at)
+	case .Rewind:
+		put(layer, shape.arrow, at)
 	}
 }
 

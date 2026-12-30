@@ -11,6 +11,7 @@ node odin/build.mjs balance 17 18 --mcts 300 --games 2000    only these levels, 
 node odin/build.mjs balance --target 75 17                   suggest the move limit for a 75% win rate
 node odin/build.mjs balance --target 87-75 7 8 9             the target slides from the first level to the last
 node odin/build.mjs balance --target 87-75 7 8 9 --apply     also write the limits to levels.txt
+node odin/build.mjs balance --feature all                    measure with every new booster on, see rules/flags.odin
 ```
 
 `--target` plays with `--mcts 300` unless told otherwise. It chooses the limit on half of the games and reports the win rate on the other half. Use at least 500 games: with 100, a suggestion can be off by 20 points.
