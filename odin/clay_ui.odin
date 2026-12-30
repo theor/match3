@@ -9,7 +9,10 @@ import "base:runtime"
 import clay "clay/bindings/odin/clay-odin"
 
 clay_ctx: ^clay.Context
-clay_memory: [^]u8 // the arena's bytes; it must outlive the layout
+// The arena's bytes; they must outlive the layout. The web build has no heap, so
+// they are set aside here, as all text that outlives a frame is (see keep).
+@(private = "file")
+clay_memory: [1 << 20]u8
 clay_commands: int // the commands of the last layout, for the tests
 clay_wheel: f32 // wheel pixels left over for the next frame
 
@@ -36,9 +39,12 @@ clay_measure :: proc "c" (text: clay.StringSlice, config: ^clay.TextElementConfi
 
 clay_setup :: proc() {
 	context = runtime.default_context()
+	// Enough for the list: a few elements to a row.
+	clay.SetMaxElementCount(1024)
+	clay.SetMaxMeasureTextCacheWordCount(2048)
 	size := clay.MinMemorySize()
-	clay_memory = make([^]u8, int(size))
-	arena := clay.CreateArenaWithCapacityAndMemory(uint(size), clay_memory)
+	assert(int(size) <= len(clay_memory), "clay needs more than was set aside")
+	arena := clay.CreateArenaWithCapacityAndMemory(uint(size), raw_data(clay_memory[:]))
 	clay_ctx = clay.Initialize(arena, {1080, 720}, {handler = clay_error})
 	clay.SetMeasureTextFunction(clay_measure, nil)
 }

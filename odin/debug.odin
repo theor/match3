@@ -4,7 +4,6 @@ package game
 // Nothing here edits a game in progress: every action starts, rebuilds or replays one, so replay codes stay true.
 
 import "core:math"
-import "core:strings"
 import "rules"
 import sapp "sokol-odin/sokol/app"
 import clay "clay/bindings/odin/clay-odin"
@@ -51,7 +50,6 @@ message: string
 
 // The list of scenarios, when it is open instead of the menu.
 debug_scenarios: bool
-@(private = "file")
 scenario_labels: [64]string // "N  name", built once; names point into scenarios.txt
 @(private = "file")
 scenario_count: int
@@ -65,7 +63,8 @@ fill_scenario_labels :: proc() {
 		rules.put_number(&out, u32(i + 1), 10)
 		append(&out, "  ")
 		append(&out, scenarios[i].name)
-		scenario_labels[i] = strings.clone(string(out[:]))
+		@(static) kept: [64][96]u8
+		scenario_labels[i] = keep(kept[i][:], string(out[:]))
 	}
 }
 
@@ -302,11 +301,12 @@ put_debug_opener :: proc() {
 // The name, shortened with "..." until it fits the room the play button leaves,
 // so a long name never pushes play out of the list.
 @(private = "file")
-ellipsize :: proc(name: string, budget: f32) -> string {
+ellipsize :: proc(row: int, name: string, budget: f32) -> string {
+	@(static) kept: [64][128]u8 // clay reads them when the layout is drawn
 	out: [dynamic; 128]u8
 	if text_width(name, 9) * window.pixels <= budget {
 		append(&out, name)
-		return strings.clone(string(out[:]))
+		return keep(kept[row][:], string(out[:]))
 	}
 	n := len(name)
 	for n > 0 {
@@ -315,7 +315,7 @@ ellipsize :: proc(name: string, budget: f32) -> string {
 	}
 	append(&out, name[:n])
 	append(&out, "...")
-	return strings.clone(string(out[:]))
+	return keep(kept[row][:], string(out[:]))
 }
 
 // The list of scenarios: one clickable row each, in the order of scenarios.txt.
@@ -379,7 +379,7 @@ put_scenarios :: proc() {
 						backgroundColor = clay_color(PURPLE if on else 0xe9defc),
 						cornerRadius = clay.CornerRadiusAll(round),
 					}) {
-						clay.Text(ellipsize(scenario_labels[i], budget), clay.TextElementConfig{
+						clay.Text(ellipsize(i, scenario_labels[i], budget), clay.TextElementConfig{
 							textColor     = clay_color(WHITE if on else 0x5a2fb0),
 							fontSize      = 9,
 							lineHeight    = 12,

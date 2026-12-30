@@ -6,7 +6,6 @@ package game
 // This file only reads and plays scenarios through the rules, so it works on
 // the web too.
 
-import "core:strings"
 import "rules"
 
 SCENARIOS :: #load("scenarios.txt", string)
@@ -234,8 +233,23 @@ setup :: proc(sc: ^Scenario) -> rules.State {
 // ---------- Text, without core:fmt ----------
 
 // The fmt machinery is too heavy for the web build, so the texts here are built
-// by hand. They are cloned, so they outlast the frame, unlike join's ring of
-// buffers, which is only good for drawing.
+// by hand. keep makes them outlast the frame, unlike join's ring of buffers,
+// which is only good for drawing.
+
+// Copies a text into `slot`. The web build has no heap, so strings.clone would
+// give back nothing there.
+keep :: proc(slot: []u8, chars: string) -> string {
+	return string(slot[:copy(slot, chars)])
+}
+
+// The last few messages about scenarios, each good until four more are made.
+@(private = "file")
+message_of :: proc(chars: string) -> string {
+	@(static) slots: [4][192]u8
+	@(static) last: int
+	last = (last + 1) % len(slots)
+	return keep(slots[last][:], chars)
+}
 
 status_name :: proc(s: rules.Status) -> string {
 	if s == .Won do return "won"
@@ -251,7 +265,7 @@ in_scenario :: proc(sc: ^Scenario, what: string) -> string {
 	append(&out, sc.name)
 	append(&out, ": ")
 	append(&out, what)
-	return strings.clone(string(out[:]))
+	return message_of(string(out[:]))
 }
 
 // "scenarios go from 1 to N", for a number that is not one.
@@ -259,7 +273,7 @@ scenario_range :: proc(count: int) -> string {
 	out: [dynamic; 64]u8
 	append(&out, "scenarios go from 1 to ")
 	rules.put_number(&out, u32(count), 10)
-	return strings.clone(string(out[:]))
+	return message_of(string(out[:]))
 }
 
 // ---------- The check ----------
@@ -274,7 +288,7 @@ ends_like :: proc(sc: ^Scenario, s: ^rules.State) -> (ok: bool, detail: string) 
 		append(&out, status_name(s.status))
 		append(&out, ", the scenario says ")
 		append(&out, status_name(status))
-		return false, strings.clone(string(out[:]))
+		return false, message_of(string(out[:]))
 	}
 	if sc.has_hash {
 		h := rules.hash(s)
@@ -284,7 +298,7 @@ ends_like :: proc(sc: ^Scenario, s: ^rules.State) -> (ok: bool, detail: string) 
 			rules.put_number(&out, h, 16, 8)
 			append(&out, ", the scenario says ")
 			rules.put_number(&out, sc.hash, 16, 8)
-			return false, strings.clone(string(out[:]))
+			return false, message_of(string(out[:]))
 		}
 	}
 	return true, "passed"
@@ -301,7 +315,7 @@ scenario_check :: proc(sc: ^Scenario) -> (ok: bool, detail: string) {
 			append(&out, "tap ")
 			rules.put_number(&out, u32(j + 1), 10)
 			append(&out, " did not play")
-			return false, strings.clone(string(out[:]))
+			return false, message_of(string(out[:]))
 		}
 	}
 	return ends_like(sc, &s)

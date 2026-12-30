@@ -6,6 +6,7 @@ package game
 //
 //   node odin/build.mjs test
 
+import "base:runtime"
 import "core:os"
 import "core:testing"
 import "rules"
@@ -604,4 +605,24 @@ the_hand_off_carries_the_board :: proc(t: ^testing.T) {
 	testing.expect(t, game_import_state(buf, written))
 	testing.expect(t, practice == 1 && current.seed == esed, "the hand-off lost the practice")
 	rules.no_flags()
+}
+
+// The web build has no heap: whatever is allocated there comes back empty.
+@(test)
+scenario_texts_need_no_heap :: proc(t: ^testing.T) {
+	context.allocator = runtime.nil_allocator()
+	defer {
+		rules.no_flags()
+		watching, scenario, counts = false, -1, false
+		scenario_name, scenario_verdict, scenario_ok = "", "", false
+		current = {}
+		board_reset(state)
+	}
+	fill_scenario_labels()
+	testing.expect(t, len(scenario_labels[0]) > 0, "a row has no name")
+	ok, detail := watch_scenario(1)
+	testing.expectf(t, ok, "%s", detail)
+	testing.expect(t, len(scenario_name) > 0, "the scenario has no name")
+	finish_scenario()
+	testing.expect(t, len(scenario_verdict) > 0, "there is no verdict")
 }

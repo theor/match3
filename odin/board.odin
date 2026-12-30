@@ -424,7 +424,7 @@ begin_step :: proc() {
 		if step != .Clear do continue
 		if v := find(e.a); v != nil do start(0.35, Slide{v.at, spot(int(e.b))}, e.a)
 	case .Moves_Given:
-		if step == .Clear do start(0.9, Popup{spot(int(e.a)), "+5"}, free = true)
+		if step == .Clear do start(0.9, Popup{spot(int(e.a)), "*5"} /* reads +5, see font */, free = true)
 	case .Created:
 		if step != .Create do continue
 		tile := transmute(rules.Tile)e.b

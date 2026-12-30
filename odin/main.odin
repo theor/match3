@@ -6,7 +6,6 @@ package game
 
 import "base:runtime"
 import "core:c"
-import "core:strings"
 import "rules"
 import sapp "sokol-odin/sokol/app"
 import sg "sokol-odin/sokol/gfx"
@@ -334,7 +333,7 @@ watch_scenario :: proc(n: int) -> (ok: bool, detail: string) {
 	watch_wait = 0
 	scenario = n
 	counts = false
-	scenario_name = strings.clone(sc.name)
+	scenario_name = sc.name // a part of SCENARIOS, which stays
 	return true, ""
 }
 
@@ -350,7 +349,8 @@ finish_scenario :: proc() {
 	append(&out, sc.name)
 	append(&out, ": ")
 	append(&out, detail)
-	scenario_ok, scenario_verdict = ok, strings.clone(string(out[:]))
+	@(static) verdict: [192]u8
+	scenario_ok, scenario_verdict = ok, keep(verdict[:], string(out[:]))
 }
 
 // Starts a free-play session with a scenario's pieces, to get a feel for them:
@@ -368,7 +368,7 @@ practice_scenario :: proc(n: int, level: int, seed: u32) -> (ok: bool, detail: s
 	open(level, seed, s)
 	counts = false
 	practice = n
-	scenario_name = strings.clone(sc.name)
+	scenario_name = sc.name // a part of SCENARIOS, which stays
 	return true, ""
 }
 

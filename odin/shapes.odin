@@ -674,6 +674,7 @@ font :: proc() {
 		{'-', "13 33"},
 		{',', "21 10"},
 		{'+', "03 10 46"}, // a tick
+		{'*', "03 43;21 25"}, // a plus, as + is taken
 	}
 	HALF :: 0.62
 	for &g in glyphs do g.width = 0.4
