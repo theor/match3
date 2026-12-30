@@ -74,6 +74,7 @@ Land :: struct {}
 @(private = "file")
 Slide :: struct {
 	from, to: Point,
+	lift:     f32, // how high it is carried on the way
 }
 @(private = "file")
 Refuse :: struct {}
@@ -91,14 +92,28 @@ Burst :: struct {
 	kind:  rules.Kind,
 	reach: f32, // how many cells out it was felt
 }
-// Something a booster throws at a cell. It is only for show.
+// A booster, or something it throws, on its way. It is only for show.
 @(private = "file")
 Flight :: struct {
 	from, to: Point,
 	mesh:     Mesh_Id,
 	size:     f32,
-	spin:     f32, // turns on the way
+	spin:     f32, // half turns on the way
+	tilt:     f32, // how far it rocks to and fro
+	lean:     f32, // how far round it is held
 	arc:      f32, // how high it swings
+	wobble:   f32, // how far it weaves from side to side
+	trail:    Trail,
+	lands:    bool, // it hits hard
+	puffs:    f32,
+}
+// What it leaves behind it.
+@(private = "file")
+Trail :: enum u8 {
+	None,
+	Sparks,
+	Fire,
+	Drops,
 }
 @(private = "file")
 Popup :: struct {
@@ -373,6 +388,8 @@ begin_step :: proc() {
 	order, fall := 0, -1
 	carry := Carry{} // whose hits the events that follow are
 	swallowing: bool
+	// How many ticks later than the rules say each cell is reached. What it sets off waits as long.
+	later: [rules.MAX_CELLS]int
 	for e, n in events do #partial switch e.kind {
 	case .Transformed:
 		tile := transmute(rules.Tile)e.b
@@ -380,7 +397,16 @@ begin_step :: proc() {
 		late := tile.kind == .Animal || tile.kind == .Chick
 		if step != (.Clear if late else .Transform) do continue
 		wait := order * 2 if party_age > 0 else order
-		start(0.2, Become{tile}, tile.id, wait = wait + 4 if late else wait)
+		if tile.kind == .Animal && carry.kind == .Paintbrush {
+			wait = later[e.a] // when the brush gets there
+		} else if tile.kind == .Chick {
+			wait = order + 4
+		} else if v := find(tile.id); v != nil && v.tile.kind == .Gift {
+			// The box rocks before it opens.
+			start(0.32, Refuse{}, tile.id, wait = wait)
+			wait += 8
+		}
+		start(0.2, Become{tile}, tile.id, wait = wait)
 		order += 1
 	case .Cleared:
 		if step != .Clear do continue
@@ -388,14 +414,19 @@ begin_step :: proc() {
 			if v := find(e.a); v != nil do start(0.3, Gather{v.at, carry.from}, e.a)
 			continue
 		}
-		clear_tile(e, carried(&carry, spot(int(e.b)), int(e.c)))
+		wait := carried(&carry, spot(int(e.b)), int(e.c))
+		later[e.b] = wait - int(e.c)
+		clear_tile(e, later[e.b])
 	case .Thawed:
-		if step == .Clear do start(0.14, Thaw{}, e.a, wait = int(e.c) + carried(&carry, spot(int(e.b)), int(e.c)))
+		if step != .Clear do continue
+		wait := carried(&carry, spot(int(e.b)), int(e.c))
+		later[e.b] = wait - int(e.c)
+		start(0.14, Thaw{}, e.a, wait = wait)
 	case .Black_Hole:
 		if step != .Clear do continue
 		swallowing = true
 		carry = {from = spot(int(e.a))}
-		start(0.35, Burst{carry.from, .None, 1.5}, wait = 0)
+		start(0.35, Burst{carry.from, .None, 1.5})
 	case .Finale:
 		if step != .Clear do continue
 		// Three rings of it, one after another.
@@ -407,24 +438,35 @@ begin_step :: proc() {
 		swallowing = false
 		at := spot(int(e.b))
 		kind := rules.Kind(e.a)
-		carry = {kind = kind, from = at, last = at}
+		carry = {kind = kind, from = at, last = at, first = int(e.c), base = later[e.b]}
+		wait := int(e.c) + carry.base
 		#partial switch kind {
 		case .Rocket_H:
-			start(f32(state.width) * TICK, Streak{at = at, across = true}, wait = int(e.c))
+			start(f32(state.width) * TICK, Streak{at = at, across = true}, wait = wait)
 		case .Rocket_V:
-			start(f32(state.height) * TICK, Streak{at = at}, wait = int(e.c))
+			start(f32(state.height) * TICK, Streak{at = at}, wait = wait)
 		case .Blowtorch:
-			// Its flame runs along the row and the column it melts.
-			start(f32(state.width) * TICK, Streak{at = at, across = true}, wait = int(e.c))
-			start(f32(state.height) * TICK, Streak{at = at}, wait = int(e.c))
+			// The torch turns on the spot, and its flame runs along the row and the column it melts.
+			start(f32(max(state.width, state.height)) * TICK, Flight{from = at, to = at, mesh = shape.blowtorch, size = 1.3, spin = 2}, wait = wait)
+			start(f32(state.width) * TICK, Streak{at = at, across = true}, wait = wait)
+			start(f32(state.height) * TICK, Streak{at = at}, wait = wait)
 		case:
-			start(0.4 if kind == .Disco else 0.25, Burst{at, kind, reach_of(n, at)}, wait = int(e.c))
+			wait = set_off(&carry, n, &later, wait)
+			start(0.4 if kind == .Disco else 0.25, Burst{at, kind, reach_of(n, at)}, wait = wait)
 		}
 	case .Swapped:
 		if step != .Clear do continue
-		if v := find(e.a); v != nil do start(0.35, Slide{v.at, spot(int(e.b))}, e.a)
+		if v := find(e.a); v != nil {
+			// The tornado picks them up row by row, one column over and the other under.
+			to := spot(int(e.b))
+			start(0.55, Slide{v.at, to, 0.7 if to.x > v.at.x else -0.7}, e.a, wait = int(to.y) * 3)
+		}
 	case .Moves_Given:
-		if step == .Clear do start(0.9, Popup{spot(int(e.a)), "*5"} /* reads +5, see font */, free = true)
+		if step != .Clear do continue
+		at := spot(int(e.a))
+		// The hourglass rises and turns over.
+		start(0.6, Flight{from = at, to = at + {0, 1.2}, mesh = shape.hourglass, size = 1.3, spin = 2, trail = .Sparks})
+		start(0.9, Popup{at, "*5"} /* reads +5, see the font */, wait = 8, free = true)
 	case .Created:
 		if step != .Create do continue
 		tile := transmute(rules.Tile)e.b
@@ -436,7 +478,8 @@ begin_step :: proc() {
 		fall += 1
 	case .Rescued:
 		// The genie carries a chick home during the blast, before anything falls.
-		if (step == .Rescue && fall == falls) || (step == .Clear && fall < 0) do start(0.3, Rescue{}, e.a)
+		if step == .Rescue && fall == falls do start(0.3, Rescue{}, e.a)
+		if step == .Clear && fall < 0 do start(0.3, Rescue{}, e.a, wait = carried(&carry, spot(int(e.b)), 1))
 	case .Moved:
 		if step == .Fall && fall == falls do drop(e.a, int(e.b))
 	case .Spawned:
@@ -449,7 +492,7 @@ begin_step :: proc() {
 	case .Shuffled:
 		// After a moment to read why.
 		if step != .Shuffle do continue
-		if v := find(e.a); v != nil do start(0.45, Slide{v.at, spot(int(e.b))}, e.a, wait = 12)
+		if v := find(e.a); v != nil do start(0.45, Slide{from = v.at, to = spot(int(e.b))}, e.a, wait = 12)
 	case .Rocket_Given:
 		if step != .Shuffle do continue
 		tile := transmute(rules.Tile)e.b
@@ -463,42 +506,160 @@ begin_step :: proc() {
 			add_view(state.cells[i], spot(i))
 			views[len(views) - 1].wide = 0.01
 			views[len(views) - 1].tall = 0.01
-			start(0.3, Appear{}, state.cells[i].id, wait = i / state.width)
+			start(0.3, Appear{}, state.cells[i].id, wait = 8 + (state.height - 1 - i / state.width) * 3)
 		}
 		middle := Point{f32(state.width - 1), f32(state.height - 1)} / 2
-		start(0.5, Burst{middle, .Rewind, f32(max(state.width, state.height))})
+		start(0.7, Flight{from = middle, to = middle, mesh = shape.rewind, size = 3, spin = -4})
+		start(0.7, Burst{middle, .Rewind, f32(max(state.width, state.height))})
 	}
 }
 
-// What a booster throws, from where it went off.
+// What a booster throws, and how far it has got.
 @(private = "file")
 Carry :: struct {
 	kind:       rules.Kind,
 	from, last: Point,
-	tick:       int,
+	first:      int, // the tick it went off
+	base:       int, // ticks everything it does is late
+	count:      int, // how many it has sent
 }
 
-// Sends it to a cell that is hit at `tick`, and says how many ticks longer that cell has to wait.
+// Starts what a booster shows of itself as it goes off. `n` is its Blast event.
+// Returns when it is felt where it stands.
+@(private = "file")
+set_off :: proc(c: ^Carry, n: int, later: ^[rules.MAX_CELLS]int, wait: int) -> int {
+	at := c.from
+	#partial switch c.kind {
+	case .Dynamite:
+		// The fuse burns first, and everything it breaks waits for it.
+		FUSE :: 12
+		start(FUSE * TICK, Flight{from = at, to = at, mesh = shape.dynamite, size = 1.3, tilt = 0.25, trail = .Fire}, wait = wait)
+		c.base += FUSE
+		return wait + FUSE
+	case .Boomerang:
+		// Out to the top left, clockwise round the rim, and home.
+		rim := rim_cells()
+		last := at
+		for cell, k in rim {
+			start(STEP * TICK, Flight{from = last, to = spot(int(cell)), mesh = shape.boomerang, size = 1.3, spin = 2, trail = .Sparks}, wait = wait + LEAD + k * STEP)
+			last = spot(int(cell))
+		}
+		start(LEAD * TICK, Flight{from = at, to = spot(int(rim[0])), mesh = shape.boomerang, size = 1.3, spin = 4}, wait = wait)
+		start(LEAD * TICK, Flight{from = last, to = at, mesh = shape.boomerang, size = 1.3, spin = 4, arc = 1}, wait = wait + LEAD + len(rim) * STEP)
+	case .Paintbrush:
+		// The brush goes over its cells a row at a time, there and back, from the top.
+		cells: [dynamic; rules.MAX_CELLS]u8
+		color: u32
+		for e in events[n + 1:] {
+			if e.kind == .Blast do break
+			if e.kind != .Transformed do continue
+			color = (transmute(rules.Tile)e.b).color
+			append(&cells, u8(e.a))
+		}
+		along :: proc(cell: u8) -> int {
+			x, row := int(cell) % state.width, state.height - 1 - int(cell) / state.width
+			return row * state.width + (x if row % 2 == 0 else state.width - 1 - x)
+		}
+		for i in 1 ..< len(cells) do for k := i; k > 0 && along(cells[k]) < along(cells[k - 1]); k -= 1 {
+			cells[k], cells[k - 1] = cells[k - 1], cells[k]
+		}
+		DAB :: 4
+		// Held bristles down, so it is the tip that is on the cell.
+		GRIP :: Point{0.35, 0.55}
+		last := at
+		for cell, k in cells {
+			start(DAB * TICK, Flight{from = last, to = spot(int(cell)) + GRIP, mesh = shape.paintbrush[color], size = 2.1, lean = 2.55, tilt = 0.35, arc = 0.5}, wait = wait + k * DAB)
+			later[cell] = wait + (k + 1) * DAB
+			last = spot(int(cell)) + GRIP
+		}
+	case .RainCloud:
+		// The cloud drifts over the board, and rains where it is.
+		top := f32(state.height) - 0.4
+		start(f32((state.width + 2) * DRIFT) * TICK, Flight{from = {-1, top}, to = {f32(state.width), top}, mesh = shape.raincloud, size = 2, trail = .Drops}, wait = wait)
+	case .Tornado:
+		// Over to the column it swaps with, and back.
+		for e in events[n + 1:] {
+			if e.kind == .Blast do break
+			if e.kind != .Swapped || spot(int(e.b)).x == at.x do continue
+			middle := f32(state.height - 1) / 2
+			near, far := Point{at.x, middle}, Point{spot(int(e.b)).x, middle}
+			start(0.4, Flight{from = near, to = far, mesh = shape.tornado, size = 2.5, tilt = 0.2, trail = .Sparks})
+			start(0.4, Flight{from = far, to = near, mesh = shape.tornado, size = 2.5, tilt = 0.2, trail = .Sparks}, wait = 10)
+			break
+		}
+	case .Genie:
+		// The lamp rises and sways while its wishes fly.
+		start(1, Flight{from = at, to = at + {0, 0.8}, mesh = shape.genie, size = 1.6, tilt = 0.3, trail = .Sparks}, wait = wait)
+	}
+	return wait
+}
+
+@(private = "file")
+STEP :: 3 // ticks the boomerang takes for each cell
+@(private = "file")
+LEAD :: 6 // ticks it takes to get out to the rim, and back
+@(private = "file")
+DRIFT :: 4 // ticks the cloud takes for each column
+
+// The cells of the rim in the order the boomerang hits them.
+@(private = "file")
+rim_cells :: proc() -> (rim: [dynamic; rules.MAX_CELLS]u8) {
+	w, h := state.width, state.height
+	add :: proc(rim: ^[dynamic; rules.MAX_CELLS]u8, i: int) {
+		if i not_in state.holes do append(rim, u8(i))
+	}
+	for x in 0 ..< w do add(&rim, (h - 1) * w + x)
+	for y := h - 2; y >= 0; y -= 1 do add(&rim, y * w + w - 1)
+	for x := w - 2; x >= 0; x -= 1 do add(&rim, x)
+	for y in 1 ..< h - 1 do add(&rim, y * w)
+	return
+}
+
+// When a cell that the rules hit at `tick` is reached, sending whatever has to reach it.
 @(private = "file")
 carried :: proc(c: ^Carry, to: Point, tick: int) -> int {
-	FLIGHT :: 8
+	wait := tick + c.base
 	#partial switch c.kind {
 	case .BeeSwarm:
-		start(TICK * f32(tick + FLIGHT), Flight{from = c.from, to = to, mesh = shape.bees, size = 0.6, arc = 1.2})
-		return FLIGHT
+		// One bee after another, weaving.
+		FLIGHT :: 16
+		leaves := c.base + c.count * 4
+		c.count += 1
+		start(FLIGHT * TICK, Flight{from = c.from, to = to, mesh = shape.bees, size = 1, arc = 1, wobble = 0.7}, wait = leaves)
+		return leaves + FLIGHT
 	case .Genie:
-		start(TICK * f32(tick + FLIGHT), Flight{from = c.from, to = to, mesh = shape.sparkle, size = 0.8, spin = 6, arc = 1.5})
-		return FLIGHT
+		FLIGHT :: 12
+		leaves := c.base + c.count
+		c.count += 1
+		start(FLIGHT * TICK, Flight{from = c.from + {0, 0.8}, to = to, mesh = shape.sparkle, size = 0.9, spin = 6, arc = 1.5, wobble = 0.4, trail = .Sparks}, wait = leaves)
+		return leaves + FLIGHT
 	case .MeteorShower:
-		start(TICK * FLIGHT, Flight{from = to + {-2, 6}, to = to, mesh = shape.meteor, size = 0.9}, wait = tick)
-		return FLIGHT
+		// Far enough apart to see each one come down.
+		FALL :: 14
+		leaves := c.base + (tick - c.first) * 3
+		start(FALL * TICK, Flight{from = to + {-3, 8}, to = to, mesh = shape.meteor, size = 1.5, trail = .Fire, lands = true}, wait = leaves)
+		return leaves + FALL
 	case .Boomerang:
-		// One boomerang, from each cell it hits to the next.
-		start(TICK * f32(max(1, tick - c.tick)), Flight{from = c.last, to = to, mesh = shape.boomerang, size = 0.9, spin = 6}, wait = c.tick)
-		c.last, c.tick = to, tick
+		// The rules count a tick for each cell of the rim, in order.
+		return c.base + c.first + LEAD + (tick - c.first + 1) * STEP
+	case .Parade:
+		// The flag hops from one to the next, and each jumps as it arrives.
+		HOP :: 3
+		leaves := c.base + c.count * HOP
+		c.count += 1
+		start(HOP * TICK, Flight{from = c.last, to = to, mesh = shape.parade[parade_color(to)], size = 1.4, tilt = 0.3, arc = 0.5}, wait = leaves)
+		c.last = to
+		return leaves + HOP
 	case .RainCloud:
-		return 6 // the drops have to land first
+		return c.base + int(to.x + 1) * DRIFT + 2
 	}
+	return wait
+}
+
+// The colour of the animal the parade is coming for.
+@(private = "file")
+parade_color :: proc(at: Point) -> int {
+	for v in views do if v.tile.kind == .Animal && v.at == at do return int(v.tile.color)
 	return 0
 }
 
@@ -597,10 +758,6 @@ burst_start :: proc(w: Burst) {
 		strike(0.12, 30)
 		spray(&bits, x, y, FIRE, 34, speed = 5 + 4 * w.reach, size = 0.26, gravity = 5)
 		spray(&sparks, x, y, GOLD, 18, speed = 13, size = 0.5, life = 0.5, gravity = 0)
-	case .RainCloud:
-		for column in 0 ..< state.width do for row in 0 ..< state.height {
-			spray(&bits, f32(column), f32(row) + 0.8, WATER, 2, speed = 0.5, size = 0.1, life = 0.45, gravity = 14, long = 3, spread = 0.5)
-		}
 	case .Parade:
 		spray(&bits, x, y, TILE_COLORS[:], 40, speed = 9, size = 0.2, long = 1.8, life = 0.9)
 	case .Tornado:
@@ -633,6 +790,26 @@ on_move :: proc(tw: ^Tween, k: f32) {
 		s.puffs += puffs
 		if puffs > 0 do for p in streak_ends(s^, k) {
 			spray(&sparks, p.x, p.y, FIRE, int(puffs * 2), speed = 2.5, size = 0.42, life = 0.55, gravity = 2)
+		}
+		return
+	}
+	if f, ok := &tw.what.(Flight); ok {
+		// Puffs by the tick, whatever the frame rate.
+		due := math.floor(k * tw.duration / TICK) - f.puffs
+		f.puffs += due
+		if due <= 0 do return
+		p, n := flight_at(f^, k), int(due)
+		switch f.trail {
+		case .None:
+		case .Sparks:
+			spray(&sparks, p.x, p.y, GOLD, n * 2, speed = 1.5, size = 0.3, life = 0.4, gravity = 0)
+		case .Fire:
+			spray(&bits, p.x, p.y, FIRE, n * 3, speed = 2, size = 0.18, life = 0.35, gravity = 0)
+		case .Drops:
+			// From under the cloud all the way down.
+			for _ in 0 ..< n * 4 {
+				spray(&bits, p.x, between(-0.5, p.y - 0.5), WATER, 1, speed = 0.3, size = 0.09, life = 0.25, gravity = 16, long = 3, spread = 0.5)
+			}
 		}
 		return
 	}
@@ -673,6 +850,10 @@ on_move :: proc(tw: ^Tween, k: f32) {
 		v.wide, v.tall = 1 + squash, 1 - squash
 	case Slide:
 		v.at = w.from + (w.to - w.from) * k * k * (3 - 2 * k)
+		up := math.sin(k * math.PI)
+		v.at.y += w.lift * up
+		v.z = up * abs(w.lift)
+		v.turn = up * w.lift
 	case Rescue:
 		// Crouches, then jumps out of the board.
 		squash := math.sin(k * math.PI) * 0.22
@@ -684,6 +865,11 @@ on_move :: proc(tw: ^Tween, k: f32) {
 
 @(private = "file")
 on_finish :: proc(tw: ^Tween) {
+	if f, ok := tw.what.(Flight); ok && f.lands {
+		spray(&bits, f.to.x, f.to.y, FIRE, 18, speed = 7, size = 0.22, gravity = 6)
+		strike(0.07, 15)
+		return
+	}
 	v := find(tw.id)
 	if v == nil do return
 	color := [1]u32{CRATE_COLOR if v.tile.kind == .Crate else TILE_COLORS[v.tile.color]}
@@ -792,15 +978,27 @@ board_put :: proc(at_rest: Place, now: f64) {
 			}
 			put(.Glow, shape.ring, scaled(moved(board, w.at.x, w.at.y, 2), size, size, 1), linear(color, 0.9 * (1 - k)))
 		case Flight:
-			p := w.from + (w.to - w.from) * k
-			p.y += w.arc * math.sin(k * math.PI)
-			put(.Free, w.mesh, scaled(turned(moved(board, p.x, p.y, 3), w.spin * k * math.PI), w.size, w.size, w.size))
+			p := flight_at(w, k)
+			turn := w.lean + w.spin * k * math.PI + w.tilt * math.sin(k * math.PI * 4)
+			put(.Free, w.mesh, scaled(turned(moved(board, p.x, p.y, 3), turn), w.size, w.size, w.size))
 		case Popup:
 			at := moved(board, w.at.x, w.at.y + ease_out_back(min(1, k * 2)), 4)
 			text(.Free, at, w.chars, 0.9 * (1 - k * k * k), 0xffe75e)
 		}
 	}
 	put_particles(board)
+}
+
+@(private = "file")
+flight_at :: proc(f: Flight, k: f32) -> Point {
+	p := f.from + (f.to - f.from) * k
+	p.y += f.arc * math.sin(k * math.PI)
+	// Weaves across its way, and still ends where it should.
+	off := f.to - f.from
+	if long := math.sqrt(off.x * off.x + off.y * off.y); f.wobble > 0 && long > 0 {
+		p += Point{-off.y, off.x} / long * (f.wobble * math.sin(k * math.PI * 4) * (1 - k))
+	}
+	return p
 }
 
 // An arrow under the column of a chick, because that is where it has to go.
