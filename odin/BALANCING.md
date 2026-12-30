@@ -60,3 +60,47 @@ Heart has changed since: it now has two chicks instead of 25 cats, and 20 moves,
 - A bot's win rate is not a person's win rate. It is good for comparing levels, not for predicting players.
 - A new limit can break replay codes recorded on that level. Levels 1 to 6 have kept their limits so far for that reason.
 - `node odin/build.mjs test` fails if the planner wins a level less than about 1 time in 5. That only catches mistakes.
+
+## Booster value, measured 2026-12-30
+
+`--feature NAME` plays the levels with one booster available, against the same
+levels with none. Mean win rate over the 21 levels, greedy bot 1000 games each:
+
+| feature  | mean delta | best level        |
+|----------|-----------:|-------------------|
+| base     |        —   |                   |
+| blowtorch|      +0.2  | level 18, +6.3    |
+| dynamite |      +0.6  | level 13, +6.9    |
+| hourglass|      -0.9  | level 8, +0.0     |
+| the rest |      +0.0  | —                 |
+
+The rest sat at zero because nothing placed them: gift boxes and eggs only came
+from & and + cells in a drawing, and no level has one, so the whole gift pool and
+every merge stayed off the board. Blowtorch and dynamite, born from matches, win
+points back on the ice and crate levels they were built for; hourglass measures
+nothing here because the greedy bot will not spend a move on a tile that clears
+nothing, and a human would.
+
+Since then a group of 7 or 8 also leaves a gift box beside itself and a four that
+touches no crates leaves an egg, both behind their flags. Measured again with the
+mcts bot, 300 try-outs, 500 games each, mean win rate:
+
+| feature        | mean   | delta |
+|----------------|-------:|------:|
+| base           |   95.1 |     — |
+| gift           |   95.2 |  +0.0 |
+| egg            |   94.7 |  -0.4 |
+| all            |   94.3 |  -0.8 |
+
+A gift box *replacing* the bomb of its group measured -4.1 here and -6.8 with the
+greedy bot: a chance at the pool is worth less than a sure 3x3, and both bots
+count an untapped box as dead weight. As a bonus beside the bomb it costs nothing
+and opens the pool. The egg is neutral: a chick is free rescue progress where a
+level wants rescues, and a column it cannot leave otherwise, so an egg only comes
+from a four the crates do not reach.
+
+What this says about value: blowtorch, dynamite and hourglass have niches the base
+set does not cover (ice, crates, moves). The pool and the merges are reach problems,
+not worth problems — their footprints differ from every base booster, and a gift box
+now reaches a board from a match of seven or eight, but levels that want them felt
+will still want & and + cells of their own when these flags ship.

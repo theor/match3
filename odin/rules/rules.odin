@@ -436,7 +436,10 @@ clear_group :: proc(s: ^State, index: int, log: ^Log) {
 	kind: Kind
 	switch booster_for(cleared) {
 	case .None:
-		return
+		// An egg from a four of its own, in a column the crates do not reach:
+		// a chick clogs a column it cannot leave, so not from a crate floor.
+		if cleared == 4 && on(.Egg) && !touches_crates do kind = .Egg
+		else do return
 	case .Rocket:
 		kind = random_rocket(s)
 		if on(.Blowtorch) && touches_ice {
@@ -452,6 +455,28 @@ clear_group :: proc(s: ^State, index: int, log: ^Log) {
 	if on(.Hourglass) && cleared >= 12 do kind = .Hourglass
 	s.cells[at] = new_tile(s, kind, color)
 	emit(log, .Created, u32(at), int(transmute(u32)s.cells[at]))
+	// A bomb of seven or eight also leaves a gift box beside it, the way the rest
+	// of the boosters reach a board. A gift in place of the bomb would trade a
+	// sure 3x3 for a chance, and the bots measured that as a loss.
+	if kind == .Bomb && on(.Gift) do gift_beside(s, at, log)
+}
+
+// The gift box next to `at`: the first free animal neighbour, looking up first.
+// The animal becomes the box in place, keeping its id, the way the gift's own
+// pop does, so the board can turn its view over instead of leaving it behind.
+@(private)
+gift_beside :: proc(s: ^State, at: int, log: ^Log) {
+	offs: [4]int = {-s.width, -1, 1, s.width}
+	for off in offs {
+		n := at + off
+		if n < 0 || n >= count(s) do continue
+		if n not_in s.holes && s.cells[n].kind == .Animal {
+			s.cells[n].kind = .Gift
+			s.cells[n].frozen = false
+			emit(log, .Transformed, u32(n), int(transmute(u32)s.cells[n]))
+			return
+		}
+	}
 }
 
 // Drops everything into the gaps and refills each column from its own top.

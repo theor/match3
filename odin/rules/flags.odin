@@ -16,11 +16,18 @@
 //                                           dynamite blasts 3x3 and breaks crates
 //                                           one step further out
 //   hourglass                               a group of 12 or more
-//   gift, egg                               cells marked & and + in a level's drawing
+//   gift, egg                               a gift box left beside a group of 7 or 8,
+//                                           or a & in a level's drawing; an egg from a
+//                                           four that touches no crates, or a + in one
 //   storm, big_bang, finale, black_hole     what touching boosters merge into
 //   boomerang, tornado, paintbrush,         what a gift box pops out
 //   rain_cloud, bee_swarm, meteor_shower,
 //   genie, parade, rewind
+//
+// Reach is measured in BALANCING.md: blowtorch, dynamite and hourglass win points
+// back or add a resource the base set lacks; the pool and the merges differ from
+// every base booster but only reach a board through a gift box, which a match of
+// seven or eight now leaves beside itself and a level's drawing can also place.
 package rules
 
 Feature :: enum u8 {

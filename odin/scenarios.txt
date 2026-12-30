@@ -85,7 +85,7 @@ tap 3,4
 tap 1,4
 tap 3,2
 expect playing
-expect hash 1c3fd3ec
+expect hash e0f0924e
 
 scenario boomerang flies the rim, skipping the holes: 3 animals, 20 moves, cat 50
 seed 19
