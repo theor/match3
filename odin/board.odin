@@ -220,6 +220,7 @@ board_busy :: proc() -> bool {
 
 // Plays a tap, or shakes the tile if it does nothing. Returns whether it was a move.
 board_tap :: proc(index: int) -> bool {
+	prof("board_tap")
 	clear(&events)
 	merging = false
 	if rules.can_tap(&state, index) && rules.is_booster(state.cells[index]) {
@@ -296,6 +297,7 @@ board_cell_of :: proc(id: u32) -> (cell: int, ok: bool) {
 }
 
 board_update :: proc(now: f64, real_dt: f32) {
+	prof("board_update")
 	dt := real_dt * speed
 	for &v in views do if v.tile.kind == .Animal do idle(&v.face, now)
 	if hold > 0 {
@@ -339,8 +341,11 @@ board_update :: proc(now: f64, real_dt: f32) {
 		if leapers[i].age >= 0.7 do unordered_remove(&leapers, i)
 		else do i += 1
 	}
-	update_particles(&bits, dt)
-	update_particles(&sparks, dt)
+	{
+		prof("update_particles")
+		update_particles(&bits, dt)
+		update_particles(&sparks, dt)
+	}
 }
 
 @(private = "file")
@@ -359,6 +364,7 @@ blocked :: proc() -> bool {
 // Marks each group big enough to make a booster: every animal in it holds the booster.
 @(private = "file")
 show_hints :: proc() {
+	prof("show_hints")
 	for &v in views do v.hint = .None
 	hints_age = 0
 	if state.status != .Playing do return
@@ -384,6 +390,7 @@ show_hints :: proc() {
 
 @(private = "file")
 begin_step :: proc() {
+	prof("begin_step")
 	if step == .Transform do falls = 0
 	order, fall := 0, -1
 	carry := Carry{} // whose hits the events that follow are
@@ -926,6 +933,7 @@ on_finish :: proc(tw: ^Tween) {
 
 // `at_rest` is the middle of the bottom left cell.
 board_put :: proc(at_rest: Place, now: f64) {
+	prof("board_put")
 	board := moved(at_rest, jolt * f32(math.sin(now * 71)), jolt * f32(math.sin(now * 89 + 1)))
 	for i in 0 ..< rules.count(&state) do if i not_in state.holes {
 		put(.Board, shape.backing, moved(board, spot(i).x, spot(i).y, -1))

@@ -102,6 +102,7 @@ game_farewell :: proc "c" () {
 @(private = "file")
 game_setup :: proc() {
 	context = runtime.default_context()
+	prof("setup")
 	rules.load_levels()
 	draw_setup()
 	clay_setup()
@@ -319,6 +320,7 @@ watch :: proc(r: rules.Replay) -> bool {
 // the way a replay is watched. Returns whether it could start, and why not.
 // The scenarios are written with every feature flag on, so they turn on.
 watch_scenario :: proc(n: int) -> (ok: bool, detail: string) {
+	prof("watch_scenario")
 	scenarios, count := parse_scenarios(SCENARIOS)
 	if n < 1 || n > count do return false, scenario_range(count)
 	rules.enable_all()
@@ -339,6 +341,7 @@ watch_scenario :: proc(n: int) -> (ok: bool, detail: string) {
 
 // Says whether the board that was just played ended the way the scenario says.
 finish_scenario :: proc() {
+	prof("finish_scenario")
 	scenarios, count := parse_scenarios(SCENARIOS)
 	if scenario < 1 || scenario > count do return
 	sc := &scenarios[scenario - 1]
@@ -434,20 +437,33 @@ saved_game :: proc() -> (r: rules.Replay, ok: bool) {
 @(export)
 game_frame :: proc "c" () {
 	context = runtime.default_context()
+	prof_drive()
+	prof("frame")
 	dt := min(f32(sapp.frame_duration()), 0.05) // no jump after the window was hidden
+	when PROFILE do dt = 1.0 / 60
 	now += f64(dt)
 	debug_measure(sapp.frame_duration_unfiltered())
 	measure()
 	advance(dt)
-	put_screen(dt)
+	{
+		prof("put_screen")
+		put_screen(dt)
+	}
 
-	sg.begin_pass({swapchain = sglue.swapchain()})
+	{
+		prof("begin_pass")
+		sg.begin_pass({swapchain = sglue.swapchain()})
+	}
 	draw_all(window.across, window.up)
-	sg.end_pass()
-	sg.commit()
+	{
+		prof("present")
+		sg.end_pass()
+		sg.commit()
+	}
 }
 
 advance :: proc(dt: f32) {
+	prof("advance")
 	if screen == .Map do return
 	board_update(now, dt)
 	early.age += dt

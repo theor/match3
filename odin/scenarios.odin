@@ -27,6 +27,7 @@ Scenario :: struct {
 // ---------- Parsing ----------
 
 parse_scenarios :: proc(text: string) -> (out: [64]Scenario, n: int) {
+	prof("parse_scenarios")
 	rest := text
 	sc: Scenario
 	started := false
@@ -308,6 +309,7 @@ ends_like :: proc(sc: ^Scenario, s: ^rules.State) -> (ok: bool, detail: string) 
 // the scenario says. The tests use this, and so does the debug menu, before it
 // starts a scenario on the real board.
 scenario_check :: proc(sc: ^Scenario) -> (ok: bool, detail: string) {
+	prof("scenario_check")
 	s := setup(sc)
 	for j in 0 ..< sc.n_taps {
 		if !rules.play(&s, sc.taps[j], nil) {

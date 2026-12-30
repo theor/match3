@@ -71,6 +71,7 @@ eye_y := [5]f32{0.02, -0.03, 0.18, 0.05, -0.07}
 ear_at := [5][2]f32{{0.23, 0.15}, {0.22, 0.08}, {}, {}, {0.12, 0.08}}
 
 build_shapes :: proc() {
+	prof("build_shapes")
 	for i in 0 ..< 5 {
 		shape.animal[i] = begin()
 		box(TILE_COLORS[i], 0.94, 0.94, 0.48)

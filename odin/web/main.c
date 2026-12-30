@@ -13,6 +13,16 @@ EM_JS(bool, js_calm, (void), {
   return matchMedia('(prefers-reduced-motion: reduce)').matches;
 })
 
+// For profiling, see prof.odin. The trace is left where a driver can fetch it.
+EM_JS(double, js_now, (void), {
+  return performance.now();
+})
+
+EM_JS(void, js_profile, (const char *trace, int length, const char *summary, int summaryLength), {
+  globalThis.spallTrace = HEAPU8.slice(trace, trace + length);
+  console.log(UTF8ToString(summary, summaryLength));
+})
+
 // ?replay=CODE or ?level=2&seed=42, and ?debug or &debug for the debug menu, as in the web game
 EM_JS(int, js_words, (char *buffer, int size), {
   const q = new URLSearchParams(location.search);
@@ -58,6 +68,8 @@ EM_JS(void, js_store, (const char *text, int length), {
 
 // The linker only finds the functions above when C calls them.
 unsigned web_seed(void) { return js_seed(); }
+double web_now(void) { return js_now(); }
+void web_profile(const char *trace, int length, const char *summary, int summaryLength) { js_profile(trace, length, summary, summaryLength); }
 bool web_calm(void) { return js_calm(); }
 int web_words(char *buffer, int size) { return js_words(buffer, size); }
 void web_buzz(int milliseconds) { js_buzz(milliseconds); }

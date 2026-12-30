@@ -96,6 +96,7 @@ put_confetti :: proc() {
 }
 
 put_particles :: proc(board: Place) {
+	prof("put_particles")
 	for p in bits do put_bit(.Free, p, moved(board, p.x, p.y, 1.5))
 	for p in sparks {
 		size := size_of_particle(p)

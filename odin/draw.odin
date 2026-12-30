@@ -164,23 +164,12 @@ put :: proc(layer: Layer, shape: Mesh_Id, place: Place, tint := PLAIN) {
 
 // Draws everything that was put. `across` and `up` are the size of the window in cells.
 draw_all :: proc(across, up: f32) {
+	prof("draw_all")
 	// Counting sort: equal shapes end up side by side, and otherwise the order stays.
 	@(static) starts, next: [KEYS + 1]u32
-	starts = {}
-	for k in keys[:waiting_count] do starts[k + 1] += 1
-	for k in 1 ..= KEYS do starts[k] += starts[k - 1]
-	next = starts
-	for item, i in waiting[:waiting_count] {
-		sorted[next[keys[i]]] = item
-		next[keys[i]] += 1
-	}
-	if waiting_count > 0 {
-		size := uint(waiting_count) * size_of(Instance)
-		sg.write_buffer_transient({src = {data = {&sorted, size}}, dst = {buffer = bindings.vertex_buffers[1]}, size = size})
-	}
-	waiting_count = 0
+	sort_and_upload(&starts, &next)
 	draw_calls = 0
-
+	prof("draws")
 	params := Vs_Params {
 		camera = {2 / across, 2 / up, 0, 0},
 	}
@@ -199,6 +188,25 @@ draw_all :: proc(across, up: f32) {
 			draw_calls += 1
 		}
 	}
+}
+
+// Orders what was put by layer and shape, and hands it to the GPU.
+@(private = "file")
+sort_and_upload :: proc(starts, next: ^[KEYS + 1]u32) {
+	prof("sort_and_upload")
+	starts^ = {}
+	for k in keys[:waiting_count] do starts[k + 1] += 1
+	for k in 1 ..= KEYS do starts[k] += starts[k - 1]
+	next^ = starts^
+	for item, i in waiting[:waiting_count] {
+		sorted[next[keys[i]]] = item
+		next[keys[i]] += 1
+	}
+	if waiting_count > 0 {
+		size := uint(waiting_count) * size_of(Instance)
+		sg.write_buffer_transient({src = {data = {&sorted, size}}, dst = {buffer = bindings.vertex_buffers[1]}, size = size})
+	}
+	waiting_count = 0
 }
 
 // A colour as the shader's light works with it, from the usual kind.

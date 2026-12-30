@@ -8,6 +8,8 @@ foreign import env "env.o"
 @(default_calling_convention = "c")
 foreign env {
 	web_seed :: proc() -> u32 ---
+	web_now :: proc() -> f64 ---
+	web_profile :: proc(trace: [^]u8, length: c.int, summary: [^]u8, summary_length: c.int) ---
 	web_calm :: proc() -> bool ---
 	web_words :: proc(buffer: [^]u8, size: c.int) -> c.int ---
 	web_buzz :: proc(milliseconds: c.int) ---
@@ -55,4 +57,12 @@ platform_env_words :: proc(buffer: []u8) -> string {
 // The browser has no keyboard shortcuts of its own; see platform_desktop.odin.
 platform_keys :: proc() -> bool {
 	return false
+}
+
+// For profiling, see prof.odin.
+platform_now_ns :: proc() -> u64 {
+	return u64(web_now() * 1e6)
+}
+platform_profile_write :: proc(trace: []u8, summary: string) {
+	web_profile(raw_data(trace), c.int(len(trace)), raw_data(summary), c.int(len(summary)))
 }

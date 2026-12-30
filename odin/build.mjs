@@ -113,10 +113,12 @@ function buildDesktop() {
 
 /** Odin compiles the program to a wasm object, then Emscripten compiles sokol and links the two. */
 function buildWeb() {
-  const web = join(out, 'web')
+  // PROFILE=size or PROFILE=speed builds a profiling version beside the real one, see prof.odin.
+  const profile = process.env.PROFILE
+  const web = join(out, profile ? `web-profile-${profile}` : 'web')
   mkdirSync(web, { recursive: true })
-  const object = join(out, 'game.o')
-  odin(['-target:freestanding_wasm32', '-build-mode:obj', '-no-entry-point', '-o:size', `-out:${object}`])
+  const object = join(out, profile ? `game-profile-${profile}.o` : 'game.o')
+  odin(['-target:freestanding_wasm32', '-build-mode:obj', '-no-entry-point', `-o:${profile ?? 'size'}`, ...(profile ? ['-define:PROFILE=true'] : []), `-out:${object}`])
 
   const emsdk = find('Emscripten (https://emscripten.org)', [process.env.EMSDK, join(homedir(), 'emsdk')])
   // Emscripten is run through its own Python where it has one, as on Windows.

@@ -2,7 +2,9 @@
 package game
 
 import "core:math/rand"
+import "core:fmt"
 import "core:os"
+import "core:time"
 
 platform_seed :: proc() -> u32 {
 	return rand.uint32()
@@ -87,4 +89,15 @@ platform_env_words :: proc(buffer: []u8) -> string {
 // the browser keeps them for a chosen level.
 platform_keys :: proc() -> bool {
 	return true
+}
+
+// For profiling, see prof.odin.
+platform_now_ns :: proc() -> u64 {
+	@(static) start: time.Tick
+	if start == {} do start = time.tick_now()
+	return u64(time.duration_nanoseconds(time.tick_since(start)))
+}
+platform_profile_write :: proc(trace: []u8, summary: string) {
+	err := os.write_entire_file("out/profile-desktop.spall", trace)
+	fmt.println(summary, "->", "out/profile-desktop.spall", err)
 }
