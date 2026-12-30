@@ -330,17 +330,18 @@ event :: proc "c" (e: ^sapp.Event) {
 	case .MOUSE_DOWN:
 		if e.mouse_button == .LEFT {
 			if debug_open do clay_down_at(e.mouse_x, e.mouse_y)
-			else do press(e.mouse_x, e.mouse_y)
+			press(e.mouse_x, e.mouse_y)
 		}
 	case .MOUSE_MOVE:
 		if debug_open do clay_move_at(e.mouse_x, e.mouse_y)
-		else do drag(e.mouse_y)
+		drag(e.mouse_y)
 	case .MOUSE_UP:
 		if e.mouse_button == .LEFT {
 			if debug_open {
 				// A tap over one of the list's rows plays it; a drag scrolls instead.
 				if clay_up(e.mouse_x, e.mouse_y) && debug_scenarios do scenarios_release(e.mouse_x, e.mouse_y)
-			} else do release(e.mouse_x, e.mouse_y)
+			}
+			release(e.mouse_x, e.mouse_y)
 		}
 	case .MOUSE_SCROLL:
 		if debug_open do clay_scroll(e.scroll_y)
@@ -348,15 +349,16 @@ event :: proc "c" (e: ^sapp.Event) {
 	case .TOUCHES_BEGAN:
 		if e.num_touches == 1 {
 			if debug_open do clay_down_at(e.touches[0].pos_x, e.touches[0].pos_y)
-			else do press(e.touches[0].pos_x, e.touches[0].pos_y)
+			press(e.touches[0].pos_x, e.touches[0].pos_y)
 		}
 	case .TOUCHES_MOVED:
 		if debug_open do clay_move_at(e.touches[0].pos_x, e.touches[0].pos_y)
-		else do drag(e.touches[0].pos_y)
+		drag(e.touches[0].pos_y)
 	case .TOUCHES_ENDED:
 		if debug_open {
 			if clay_up(e.touches[0].pos_x, e.touches[0].pos_y) && debug_scenarios do scenarios_release(e.touches[0].pos_x, e.touches[0].pos_y)
-		} else do release(e.touches[0].pos_x, e.touches[0].pos_y)
+		}
+		release(e.touches[0].pos_x, e.touches[0].pos_y)
 	case .TOUCHES_CANCELLED:
 		if debug_open do clay_cancel()
 		else do pointer.down = false
