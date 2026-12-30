@@ -176,7 +176,7 @@ play :: proc(level: int, seed: u32, chosen := false) {
 // like the scenario and is not.
 restart :: proc(seed: u32, chosen := false) {
 	if scenario >= 1 do watch_scenario(scenario)
-	else if practice >= 1 do practice_scenario(practice)
+	else if practice >= 1 do practice_scenario(practice, current.level, current.seed)
 	else do play(current.level, seed, chosen)
 }
 
@@ -191,9 +191,9 @@ resume :: proc(r: rules.Replay, counting := true) {
 }
 
 // The board in flight and the menu's state, as bytes, so a hot reload can carry
-// them across: a header of lengths, flags, feature masks, session ids, level and
-// screen, then the replay code. The host holds the bytes while the old library
-// goes and the new one comes.
+// them across: a header of lengths, flags, feature masks, session ids, level,
+// seed and screen, then the replay code. The host holds the bytes while the old
+// library goes and the new one comes.
 @(export)
 game_export_state :: proc "c" (buf: [^]u8, size: c.int) -> c.int {
 	context = runtime.default_context()
@@ -207,7 +207,8 @@ game_export_state :: proc "c" (buf: [^]u8, size: c.int) -> c.int {
 	scen := u32(scenario + 1) // stored one up, so none is zero
 	prac := u32(practice + 1)
 	lvl := u32(current.level)
-	if 22 + len(code) > int(size) do return -1
+	sed := current.seed
+	if 26 + len(code) > int(size) do return -1
 	buf[0] = u8(len(code))
 	buf[1] = u8(len(code) >> 8)
 	buf[2] = u8(len(code) >> 16)
@@ -230,14 +231,18 @@ game_export_state :: proc "c" (buf: [^]u8, size: c.int) -> c.int {
 	buf[19] = u8(lvl >> 8)
 	buf[20] = u8(lvl >> 16)
 	buf[21] = u8(lvl >> 24)
-	for i in 0 ..< len(code) do buf[22 + i] = code[i]
-	return c.int(22 + len(code))
+	buf[22] = u8(sed)
+	buf[23] = u8(sed >> 8)
+	buf[24] = u8(sed >> 16)
+	buf[25] = u8(sed >> 24)
+	for i in 0 ..< len(code) do buf[26 + i] = code[i]
+	return c.int(26 + len(code))
 }
 
 @(export)
 game_import_state :: proc "c" (buf: [^]u8, size: c.int) -> bool {
 	context = runtime.default_context()
-	if size < 22 do return false
+	if size < 26 do return false
 	n := int(buf[0]) | int(buf[1]) << 8 | int(buf[2]) << 16 | int(buf[3]) << 24
 	flags := buf[4]
 	mask := u32(buf[5]) | u32(buf[6]) << 8 | u32(buf[7]) << 16 | u32(buf[8]) << 24
@@ -245,7 +250,8 @@ game_import_state :: proc "c" (buf: [^]u8, size: c.int) -> bool {
 	prac := int(u32(buf[13]) | u32(buf[14]) << 8 | u32(buf[15]) << 16 | u32(buf[16]) << 24) - 1
 	scr := Screen(buf[17])
 	lvl := int(u32(buf[18]) | u32(buf[19]) << 8 | u32(buf[20]) << 16 | u32(buf[21]) << 24)
-	if 22 + n > int(size) do return false
+	sed := u32(buf[22]) | u32(buf[23]) << 8 | u32(buf[24]) << 16 | u32(buf[25]) << 24
+	if 26 + n > int(size) do return false
 	counts = flags & 1 != 0
 	debugging = flags & 2 != 0
 	debug_open = flags & 4 != 0
@@ -256,11 +262,11 @@ game_import_state :: proc "c" (buf: [^]u8, size: c.int) -> bool {
 	practice = prac
 	if scr == .Map do show_map()
 	else if scenario >= 1 do watch_scenario(scenario) // runs again from its start
-	else if practice >= 1 do practice_scenario(prac, lvl)
+	else if practice >= 1 do practice_scenario(prac, lvl, sed)
 	else {
-		code: [dynamic; 1024]u8
+		code: [1024]u8 // fixed, so len is the room there is; an open array reports 0
 		if n > len(code) do return true // too long to carry; the rest still stands
-		for i in 0 ..< n do code[i] = buf[22 + i]
+		for i in 0 ..< n do code[i] = buf[26 + i]
 		r, ok := rules.decode(string(code[:n]))
 		if ok {
 			_, ok = rules.run(&r)
@@ -351,12 +357,11 @@ finish_scenario :: proc() {
 // them: the current level, every flag on, the scenario's boosters placed on
 // the board where the level can hold them, four times the moves, and no
 // progress kept.
-practice_scenario :: proc(n: int, level := current.level) -> (ok: bool, detail: string) {
+practice_scenario :: proc(n: int, level: int, seed: u32) -> (ok: bool, detail: string) {
 	scenarios, count := parse_scenarios(SCENARIOS)
 	if n < 1 || n > count do return false, scenario_range(count)
 	rules.enable_all()
 	sc := &scenarios[n - 1]
-	seed := platform_seed()
 	s := rules.create(&rules.levels[level - 1], seed)
 	s.moves_left *= 4 // room to experiment
 	for kind, i in sc.placed do if kind != .None {
@@ -513,7 +518,7 @@ key :: proc(code: sapp.Keycode) {
 	last := len(rules.levels)
 	#partial switch code {
 	case .R:
-		restart(platform_seed(), true)
+		restart(current.seed, true)
 	case .LEFT:
 		play((current.level + last - 2) % last + 1, platform_seed(), true)
 	case .RIGHT:

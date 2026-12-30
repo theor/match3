@@ -133,7 +133,7 @@ debug_do :: proc(what: Debug, n: int) {
 		debug_open = false
 		debug_scenarios = false
 	case .Practice_Scenario:
-		started, detail := practice_scenario(n)
+		started, detail := practice_scenario(n, current.level, platform_seed())
 		if !started {
 			message = detail
 			return

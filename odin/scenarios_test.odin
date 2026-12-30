@@ -91,7 +91,7 @@ practice_puts_boosters_on :: proc(t: ^testing.T) {
 	}
 	rules.load_levels()
 	current = rules.Replay{level = 3}
-	ok, detail := practice_scenario(7) // the tornado
+	ok, detail := practice_scenario(7, current.level, platform_seed()) // the tornado
 	testing.expectf(t, ok, "%s", detail)
 	found := false
 	for cell in state.cells do if cell.kind == .Tornado do found = true

@@ -448,6 +448,9 @@ the_keyboard_shortcuts_work :: proc(t: ^testing.T) {
 	testing.expect_value(t, current.level, 1)
 	key(sapp.Keycode.R)
 	testing.expect_value(t, current.level, 1)
+	seed := current.seed
+	key(sapp.Keycode.R)
+	testing.expect(t, current.seed == seed, "R did not keep the seed")
 
 	key(sapp.Keycode.S)
 	testing.expect(t, debug_open && debug_scenarios, "S did not open the scenario list")
@@ -488,12 +491,15 @@ restarting_a_scenario_runs_the_scenario :: proc(t: ^testing.T) {
 	restart(platform_seed(), true)
 	testing.expect(t, !watching, "a level restart should not be a scenario")
 
-	// A practice session restarts with its boosters, not as a plain level.
-	practice_scenario(1)
+	// A practice session restarts with its boosters, not as a plain level, and
+	// keeps its seed; the hand-off keeps it too.
+	practice_scenario(1, current.level, platform_seed())
 	testing.expect(t, practice >= 1)
 	testing.expect(t, board_label() == scenarios[0].name, "the header does not name the practice")
+	pseed := current.seed
 	restart(platform_seed(), true)
 	testing.expect(t, practice >= 1, "restart left the practice session")
+	testing.expect(t, current.seed == pseed, "restart did not keep the practice seed")
 	practice = -1
 }
 
@@ -502,6 +508,7 @@ restarting_a_scenario_runs_the_scenario :: proc(t: ^testing.T) {
 @(test)
 the_hand_off_carries_the_board :: proc(t: ^testing.T) {
 	rules.load_levels()
+	rules.enable_all() // the board is tapped and replayed under the same flags
 	play(1, 7)
 	for i in 0 ..< rules.count(&state) {
 		if rules.can_tap(&state, i) {
@@ -512,7 +519,6 @@ the_hand_off_carries_the_board :: proc(t: ^testing.T) {
 	}
 	settle_board(t)
 	testing.expect(t, len(current.moves) == 1)
-	rules.enable_all()
 	buf := make([^]u8, 8192, context.temp_allocator)
 	written := game_export_state(buf, 8192)
 	testing.expect(t, written > 22)
@@ -531,5 +537,13 @@ the_hand_off_carries_the_board :: proc(t: ^testing.T) {
 	watching = false
 	testing.expect(t, game_import_state(buf, written))
 	testing.expect(t, scenario == 1 && watching, "the hand-off lost the scenario")
+
+	// A practice session comes back with its seed.
+	practice_scenario(1, current.level, 11)
+	esed := current.seed
+	written = game_export_state(buf, 8192)
+	practice = -1
+	testing.expect(t, game_import_state(buf, written))
+	testing.expect(t, practice == 1 && current.seed == esed, "the hand-off lost the practice")
 	rules.no_flags()
 }
