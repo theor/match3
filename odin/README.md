@@ -42,6 +42,7 @@ Esc pauses. After opening a chosen level, R starts over, left and right change t
 | `progress.odin` | Stars and the unfinished board |
 | `bots/`, `balance/` | Players that measure how hard the levels are |
 | `design/` | Scores what might make the levels fun |
+| `scenarios.txt`, `rules/flags.odin` | Test boards and taps for the boosters not in the game yet |
 | `platform_*.odin`, `web/` | What differs between Windows and the browser |
 
 `shader.odin` is made from `shader.glsl` by [sokol-shdc](https://github.com/floooh/sokol-tools-bin). After a change, put
@@ -59,7 +60,25 @@ That code is gone, so they can't change any more: `src/engine.wasm` is what is l
   and run `node odin/build.mjs record`. Changing `levels.txt` doesn't affect it.
 - **Game** (`game_test.odin`): plays whole games without a window, and checks that the animated board ends each move as
   the rules do. Also replays, saved progress and stars.
+- **Scenarios** (`scenarios.txt`): boards and taps for the boosters behind feature flags, run both through the rules and
+  through the animated board, each ending at a recorded hash. See `Feature flags` below.
 - **Bots** (`bots/`, `balance/`): stronger bots have to win more, and no level may be close to impossible.
+
+## Feature flags
+
+Boosters that are not in the game yet each sit behind a flag in [rules/flags.odin](rules/flags.odin), and with all of
+them off the rules play exactly as recorded. The names, and where each booster comes from, are at the top of that file.
+
+Turn them on:
+
+```
+ANIMAL_BLAST_FEATURES=storm,egg npm run desktop    the game, when it starts
+node odin/build.mjs balance --feature storm,egg    the balancer, or --feature all
+```
+
+Each flag has a scenario in [scenarios.txt](scenarios.txt), which the tests run twice: through the rules alone, and
+through the animated board. A scenario is a board, a few taps, and the status and hash the taps must end at; the file
+explains its own drawing. After changing a rule on purpose, the hashes go stale: the test says which hash is now right.
 
 ## Debug menu
 
