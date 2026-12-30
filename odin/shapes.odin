@@ -50,6 +50,11 @@ shape: struct {
 	sticker_disco:                    Mesh_Id,
 	bit, sparkle, ring, chip, sky:    Mesh_Id,
 	square, disc, star:               Mesh_Id, // one unit wide; the disc and star have a radius of one
+
+	// The boosters behind feature flags, see flags.odin.
+	blowtorch, dynamite, hourglass, gift, egg: Mesh_Id,
+	boomerang, tornado, paintbrush, raincloud: Mesh_Id,
+	bees, meteor, genie, parade, rewind:       Mesh_Id,
 }
 
 Glyph :: struct {
@@ -164,6 +169,115 @@ build_shapes :: proc() {
 	end()
 	shape.star = begin()
 	star()
+	end()
+
+	shape.blowtorch = begin()
+	cylinder(0x8d87a8, 0.05, 0.07, 0.36, {scale = 1, at = {0, -0.3, 0}})
+	cylinder(0x5a5570, 0.1, 0.1, 0.07, {scale = 1, at = {0, -0.1, 0}})
+	cone(0xff8a1f, 16, {scale = {0.2, 0.26, 0.2}, at = {0, 0.06, 0}})
+	sphere(0xffc531, 12, 8, {scale = {0.14, 0.17, 0.14}, at = {0, 0.28, 0}})
+	sphere(0xff4b4b, 10, 6, {scale = {0.08, 0.11, 0.08}, at = {0, 0.44, 0}})
+	end()
+
+	shape.dynamite = begin()
+	for x in ([3]f32{-0.16, 0, 0.16}) do cylinder(0xff4b4b, 0.1, 0.1, 0.5, {scale = 1, at = {x, -0.1, 0}})
+	cylinder(0x3a3550, 0.08, 0.08, 0.56, {scale = 1, at = {0, -0.1, 0.12}, turn = PI / 2})
+	capsule(rgb(0xd09a5e), {0, 0.14}, {0.12, 0.3}, 0.022)
+	sphere(0xffb02e, 10, 8, {scale = {0.05, 0.06, 0.05}, at = {0.14, 0.34, 0.06}})
+	end()
+
+	shape.hourglass = begin()
+	cylinder(0x8a5a30, 0.3, 0.3, 0.09, {scale = 1, at = {0, 0.42, 0}})
+	cylinder(0x8a5a30, 0.3, 0.3, 0.09, {scale = 1, at = {0, -0.42, 0}})
+	cone(0xcfeaf8, 16, {scale = {0.26, 0.3, 0.26}, at = {0, 0.24, 0}, turn = PI})
+	cone(0xcfeaf8, 16, {scale = {0.26, 0.3, 0.26}, at = {0, -0.24, 0}})
+	sphere(0xffc531, 10, 8, {scale = {0.19, 0.07, 0.1}, at = {0, -0.34, 0.16}})
+	cylinder(0xffc531, 0.016, 0.016, 0.2, {scale = 1, at = {0, 0.02, 0}})
+	end()
+
+	shape.gift = begin()
+	box(0xff6f91, 0.58, 0.58, 0.46)
+	box(0xffe75e, 0.13, 0.62, 0.5)
+	box(0xffe75e, 0.62, 0.13, 0.5)
+	sphere(0xffe75e, 10, 8, {scale = {0.09, 0.07, 0.09}, at = {-0.09, 0.35, 0}})
+	sphere(0xffe75e, 10, 8, {scale = {0.09, 0.07, 0.09}, at = {0.09, 0.35, 0}})
+	sphere(0xffe75e, 8, 6, {scale = {0.05, 0.05, 0.05}, at = {0, 0.33, 0}})
+	end()
+
+	shape.egg = begin()
+	sphere(0xfff6e8, 16, 12, {scale = {0.29, 0.37, 0.29}})
+	sphere(0xff9fce, 8, 6, {scale = {0.07, 0.07, 0.03}, at = {-0.11, 0.12, 0.26}})
+	sphere(0xff9fce, 8, 6, {scale = {0.06, 0.06, 0.03}, at = {0.13, -0.04, 0.25}})
+	sphere(0xff9fce, 8, 6, {scale = {0.05, 0.05, 0.025}, at = {0.02, -0.19, 0.24}})
+	end()
+
+	shape.boomerang = begin()
+	capsule(rgb(0xffa51f), {-0.34, 0.2}, {0, -0.06}, 0.12)
+	capsule(rgb(0xffa51f), {0, -0.06}, {0.34, 0.2}, 0.12)
+	end()
+
+	shape.tornado = begin()
+	sphere(0x9fc8f0, 14, 8, {scale = {0.4, 0.09, 0.4}, at = {0, 0.32, 0}})
+	sphere(0x8ab8e0, 14, 8, {scale = {0.3, 0.08, 0.3}, at = {0.07, 0.12, 0}})
+	sphere(0x76a8d0, 14, 8, {scale = {0.2, 0.07, 0.2}, at = {-0.05, -0.08, 0}})
+	sphere(0x6298c0, 14, 8, {scale = {0.1, 0.06, 0.1}, at = {0.03, -0.28, 0}})
+	end()
+
+	shape.paintbrush = begin()
+	capsule(rgb(0xd09a5e), {0, -0.34}, {0, 0.0}, 0.06)
+	cylinder(0xc9c9d4, 0.08, 0.08, 0.14, {scale = 1, at = {0, 0.06, 0}})
+	cone(0xff2f9e, 14, {scale = {0.09, 0.2, 0.09}, at = {0, 0.22, 0}})
+	sphere(0xff2f9e, 8, 6, {scale = {0.05, 0.06, 0.05}, at = {0.09, 0.16, 0.06}})
+	end()
+
+	shape.raincloud = begin()
+	sphere(WHITE, 12, 8, {scale = {0.19, 0.17, 0.17}, at = {-0.15, 0.18, 0}})
+	sphere(WHITE, 12, 8, {scale = {0.23, 0.2, 0.2}, at = {0.06, 0.22, 0}})
+	sphere(WHITE, 12, 8, {scale = {0.15, 0.14, 0.14}, at = {0.24, 0.14, 0}})
+	sphere(0x4cc3ff, 8, 6, {scale = {0.05, 0.08, 0.05}, at = {-0.17, -0.1, 0}})
+	sphere(0x4cc3ff, 8, 6, {scale = {0.05, 0.08, 0.05}, at = {0.02, -0.22, 0}})
+	sphere(0x4cc3ff, 8, 6, {scale = {0.05, 0.08, 0.05}, at = {0.21, -0.1, 0}})
+	end()
+
+	shape.bees = begin()
+	sphere(0xffc531, 14, 10, {scale = {0.24, 0.19, 0.19}, at = {0.02, 0.02, 0}})
+	box(0x3a3550, 0.055, 0.36, 0.34, {scale = 1, at = {-0.08, 0.02, 0}})
+	box(0x3a3550, 0.055, 0.3, 0.34, {scale = 1, at = {0.04, 0.02, 0}})
+	sphere(0x3a3550, 10, 8, {scale = {0.1, 0.1, 0.1}, at = {-0.24, 0.06, 0}})
+	sphere(0xeef2ff, 10, 8, {scale = {0.13, 0.06, 0.09}, at = {0.02, 0.26, -0.08}, turn = 0.4})
+	sphere(0xeef2ff, 10, 8, {scale = {0.13, 0.06, 0.09}, at = {0.16, 0.24, -0.08}, turn = -0.4})
+	// A smaller bee behind, for the swarm.
+	sphere(0xffc531, 10, 8, {scale = {0.13, 0.1, 0.1}, at = {0.3, -0.22, -0.1}})
+	sphere(0x3a3550, 8, 6, {scale = {0.06, 0.06, 0.06}, at = {0.2, -0.18, -0.1}})
+	end()
+
+	shape.meteor = begin()
+	sphere(0x9a8a7a, 12, 8, {scale = {0.26, 0.26, 0.24}, at = {0.12, -0.14, 0}})
+	sphere(0x7a6a5a, 8, 6, {scale = {0.07, 0.07, 0.06}, at = {0.18, -0.08, 0.14}})
+	cone(0xff8a1f, 12, {scale = {0.18, 0.3, 0.18}, at = {-0.1, 0.12, 0}, turn = 2.5})
+	sphere(0xffc531, 10, 8, {scale = {0.09, 0.12, 0.09}, at = {-0.24, 0.3, 0}})
+	end()
+
+	shape.genie = begin()
+	sphere(0xffc531, 16, 10, {scale = {0.28, 0.2, 0.22}})
+	cylinder(0xffc531, 0.16, 0.2, 0.08, {scale = 1, at = {0, -0.25, 0}})
+	cone(0xffc531, 12, {scale = {0.08, 0.2, 0.08}, at = {0.28, 0.08, 0}, turn = -1.9})
+	cone(0xffc531, 10, {scale = {0.11, 0.09, 0.11}, at = {0, 0.22, 0}})
+	sphere(0xffc531, 8, 6, {scale = {0.05, 0.06, 0.05}, at = {0, 0.3, 0}})
+	capsule(rgb(0xffc531), {-0.26, 0.14}, {-0.34, -0.04}, 0.03)
+	end()
+
+	shape.parade = begin()
+	capsule(rgb(0xc9c9d4), {0.2, -0.36}, {0.2, 0.32}, 0.028)
+	post = {1, -0.06, 0.12}
+	round_rect(rgb(0xff6f91), 0.46, 0.3, 0.05)
+	post = {1, 0, 0}
+	sphere(WHITE, 10, 8, {scale = {0.07, 0.07, 0.03}, at = {-0.06, 0.12, 0.02}})
+	end()
+
+	shape.rewind = begin()
+	tri_left(rgb(0x4cc3ff), -0.17)
+	tri_left(rgb(0x4cc3ff), 0.17)
 	end()
 
 	font()
@@ -844,6 +958,16 @@ star :: proc() {
 		flat_vertex(rgb(WHITE), {math.cos(a), math.sin(a)} * r)
 	}
 	fan(first, 12)
+}
+
+// A flat triangle pointing left, for the rewind mark.
+@(private = "file")
+tri_left :: proc(color: [4]u8, x: f32) {
+	first := vertex_count
+	flat_vertex(color, {x + 0.18, 0.28})
+	flat_vertex(color, {x + 0.18, -0.28})
+	flat_vertex(color, {x - 0.2, 0})
+	fan(first, 3)
 }
 
 @(private = "file")

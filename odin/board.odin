@@ -713,36 +713,35 @@ put_tile :: proc(layer: Layer, tile: rules.Tile, at: Place) {
 	case .Chick:
 		put(layer, shape.chick, at)
 
-	// Placeholder shapes for the boosters behind feature flags, see flags.odin.
-	// Their own art comes later.
+	// The boosters behind feature flags, see flags.odin.
 	case .Blowtorch:
-		put(layer, shape.arrow, at)
+		put(layer, shape.blowtorch, at)
 	case .Dynamite:
-		put(layer, shape.bomb, at)
+		put(layer, shape.dynamite, at)
 	case .Hourglass:
-		put(layer, shape.star, at)
+		put(layer, shape.hourglass, at)
 	case .Gift:
-		put(layer, shape.crate, at)
+		put(layer, shape.gift, at)
 	case .Egg:
-		put(layer, shape.chick, at)
+		put(layer, shape.egg, at)
 	case .Boomerang:
-		put(layer, shape.ring, at)
+		put(layer, shape.boomerang, at)
 	case .Tornado:
-		put(layer, shape.disc, at)
+		put(layer, shape.tornado, at)
 	case .Paintbrush:
-		put(layer, shape.disco[tile.color], at)
+		put(layer, shape.paintbrush, at)
 	case .RainCloud:
-		put(layer, shape.chip, at)
+		put(layer, shape.raincloud, at)
 	case .BeeSwarm:
-		put(layer, shape.sparkle, at)
+		put(layer, shape.bees, at)
 	case .MeteorShower:
-		put(layer, shape.bit, at)
+		put(layer, shape.meteor, at)
 	case .Genie:
-		put(layer, shape.star, at)
+		put(layer, shape.genie, at)
 	case .Parade:
-		put(layer, shape.animal[tile.color], at)
+		put(layer, shape.parade, at)
 	case .Rewind:
-		put(layer, shape.arrow, at)
+		put(layer, shape.rewind, at)
 	}
 }
 

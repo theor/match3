@@ -43,6 +43,7 @@ Esc pauses. After opening a chosen level, R starts over, left and right change t
 | `bots/`, `balance/` | Players that measure how hard the levels are |
 | `design/` | Scores what might make the levels fun |
 | `scenarios.txt`, `rules/flags.odin` | Test boards and taps for the boosters not in the game yet |
+| `sheet/` | Draws every visual into one image: `node odin/build.mjs sheet` |
 | `platform_*.odin`, `web/` | What differs between Windows and the browser |
 
 `shader.odin` is made from `shader.glsl` by [sokol-shdc](https://github.com/floooh/sokol-tools-bin). After a change, put

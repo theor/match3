@@ -8,6 +8,7 @@
 // node odin/build.mjs balance    measures how hard the levels are, see BALANCING.md
 // node odin/build.mjs score      scores what might make the levels fun, see LEVEL-DESIGN.md
 // node odin/build.mjs shader     translates shader.glsl again, with sokol-shdc from SHDC or ~/sokol-tools
+// node odin/build.mjs sheet      draws every visual into out/sprite-sheet.png, see sheet/
 // Odin and Emscripten are found through ODIN and EMSDK, or in the home folder; git through GIT or the PATH.
 
 import { spawnSync } from 'node:child_process'
@@ -168,7 +169,7 @@ function translateShader() {
 }
 
 const [task, ...words] = process.argv.slice(2)
-if (!['run', 'desktop', 'web', 'serve', 'test', 'record', 'balance', 'score', 'shader'].includes(task)) fail('Use: node odin/build.mjs run | desktop | web | serve | test | record | balance | score | shader')
+if (!['run', 'desktop', 'web', 'serve', 'test', 'record', 'balance', 'score', 'shader', 'sheet'].includes(task)) fail('Use: node odin/build.mjs run | desktop | web | serve | test | record | balance | score | shader | sheet')
 mkdirSync(out, { recursive: true })
 if (!['balance', 'score', 'record'].includes(task)) fetchSokol()
 if (task === 'balance') measure('balance', words)
@@ -178,7 +179,11 @@ else if (task === 'web') buildWeb()
 else if (task === 'serve') serve(words[0])
 else if (task === 'test') await test()
 else if (task === 'shader') translateShader()
-else {
+else if (task === 'sheet') {
+	const exe = join(out, windows ? 'sheet.exe' : 'sheet')
+	odin(['-o:speed', '-microarch:native', `-out:${exe}`], 'build', 'sheet')
+	run(exe, words, here)
+} else {
   const exe = buildDesktop()
   if (task === 'run') run(exe, words)
 }
