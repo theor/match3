@@ -40,8 +40,14 @@ const windows = process.platform === 'win32'
 function run(command, args, cwd = here) {
   const { status, error } = spawnSync(command, args, { cwd, stdio: 'inherit' })
   if (error) console.error(`${command}: ${error.message}`)
-  if (status !== 0) process.exit(status ?? 1)
+  lastRunOk = status === 0
+  // In the dev loops a save that does not compile yet must not end the loop;
+  // everywhere else a failed command still takes the process with it.
+  if (status !== 0 && !devLoop) process.exit(status ?? 1)
 }
+
+let devLoop = false // set by the watch tasks: builds report, they do not quit
+let lastRunOk = true
 
 function fail(message) {
   console.error(message)
@@ -238,12 +244,17 @@ function watchHot(words) {
 	let n = 0
 	const rebuild = () => {
 		console.log('building…')
+		lastRunOk = true
 		n++
 		const dll = join(hot, `game-${n}.dylib`)
 		try {
 			odin(['-define:SOKOL_DLL=true', '-build-mode:dll', '-o:speed', `-out:${dll}`], 'build', 'hotlib')
 		} catch (error) {
 			console.error(error.message)
+			return
+		}
+		if (!lastRunOk) {
+			console.log('the build failed; the next change will try again')
 			return
 		}
 		writeFileSync(join(hot, 'current'), String(n))
@@ -254,6 +265,7 @@ function watchHot(words) {
 		console.log(`built ${dll}`)
 	}
 	rebuild()
+	devLoop = true // from here, a save that does not compile yet waits for the next one
 	const child = spawn(hostExe, [hot], {
 		stdio: 'inherit',
 		env: { ...process.env, ANIMAL_BLAST_WORDS: words.join(' ') },
@@ -284,16 +296,22 @@ function watchDesktop(words) {
   }
   const rebuild = () => {
     console.log('building…')
+    lastRunOk = true
     try {
       desktopBuild()
     } catch (error) {
       console.error(error.message)
       return
     }
+    if (!lastRunOk) {
+      console.log('the build failed; the next change will try again')
+      return
+    }
     if (child) child.kill()
     start()
   }
   rebuild()
+  devLoop = true // from here, a save that does not compile yet waits for the next one
   watchSources(rebuild)
   process.on('SIGINT', () => {
     if (child) child.kill()
@@ -307,11 +325,17 @@ function watchWeb(port = 5173) {
   let version = 0
   const rebuild = () => {
     console.log('building…')
+    lastRunOk = true
     buildWeb()
+    if (!lastRunOk) {
+      console.log('the build failed; the next change will try again')
+      return
+    }
     version++
     console.log('rebuilt: open pages refresh themselves')
   }
   rebuild()
+  devLoop = true
   startServer(port, true, () => String(version))
   watchSources(rebuild)
   console.log('watching the Odin sources: a change rebuilds and refreshes pages')
