@@ -21,12 +21,13 @@ Game :: struct {
 	frame:        proc "c" (),
 	event:        proc "c" (e: ^sapp.Event),
 	cleanup:      proc "c" (),
+	farewell:     proc "c" (),
 	export_state: proc "c" (buf: [^]u8, size: c.int) -> c.int,
 	import_state: proc "c" (buf: [^]u8, size: c.int) -> bool,
 	_handle:      dynlib.Library,
 }
 
-N_SYMBOLS :: 6
+N_SYMBOLS :: 7
 
 game: Game
 build: int = 0 // the dylib number the host loaded; 0 when none is loaded
@@ -48,8 +49,10 @@ reload :: proc(n: int) -> bool {
 	if game.export_state != nil && game._handle != nil {
 		buf := make([^]u8, 8192, context.temp_allocator)
 		written := game.export_state(buf, 8192)
-		if written > 0 do next.import_state(buf, written)
+		game.farewell() // free the outgoing library's sokol objects, before it goes
 		dynlib.unload_library(game._handle)
+		next.init() // sokol is up again, and the game starts; the state then lands on top
+		if written > 0 do next.import_state(buf, written)
 	}
 	game = next
 	build = n

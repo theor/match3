@@ -82,10 +82,24 @@ start_game :: proc "c" () {
 }
 
 // The host in host/ loads the game as a library and calls these by name.
+// init sets sokol up and starts the game; farewell frees what the outgoing
+// library made in sokol, before the host unloads it, so the library coming in
+// can set sokol up again from nothing.
 @(export)
 game_init :: proc "c" () {
 	context = runtime.default_context()
 	sg.setup({environment = sglue.environment(), logger = {func = slog.func}})
+	game_setup()
+}
+
+@(export)
+game_farewell :: proc "c" () {
+	sg.shutdown()
+}
+
+@(private = "file")
+game_setup :: proc() {
+	context = runtime.default_context()
 	rules.load_levels()
 	draw_setup()
 	clay_setup()
