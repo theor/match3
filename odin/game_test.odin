@@ -449,6 +449,46 @@ the_scenario_list_lays_out :: proc(t: ^testing.T) {
 	screen = .Playing
 }
 
+// Sokol's coordinates and clay's layout share one space even on a scaled window:
+// the backing pixels, window.w * window.pixels across. A notch near the list's
+// bottom edge must scroll it; scaling the coordinates again would park the
+// pointer below the container, and the wheel would spin freely — the bug that
+// made the list look unscrollable on a Retina window while a headless test at
+// one pixel per point stayed green.
+@(test)
+the_wheel_and_the_list_share_one_space :: proc(t: ^testing.T) {
+	save_beside_the_tests()
+	rules.load_levels()
+	if len(meshes) == 0 do build_shapes()
+	clay_setup()
+	window.pixels = 2 // a scaled window, the kind that hid the bug
+	window.w, window.h = 520, 400
+	window.cell = 40
+	window.point = 1 / 40
+	window.across, window.up = 40, 60
+	window.left, window.bottom = -3, -4
+	play(1, 7)
+	debugging, debug_open = true, true
+	debug_do(.Scenarios, 0)
+	put_debug() // one frame of layout, so the pointer's hit test has a tree
+
+	list := clay.GetElementData(clay.ID("scenario-list"))
+	testing.expect(t, list.found, "the list is not there")
+	b := list.boundingBox
+	// Over the list as it is, and far below it once multiplied by the scale.
+	x, y := b.x + b.width / 2, b.y + b.height - 8
+	clay_move_at(10, 10) // the pointer parked away, so only the wheel's counts
+	clay_scroll(-1, x, y)
+	for _ in 0 ..< 2 do put_debug()
+	data := clay.GetScrollContainerData(clay.ID("scenario-list"))
+	testing.expect(t, data.found, "the list is not a scroll container")
+	testing.expectf(t, data.scrollPosition^[1] < 0, "the wheel at (%f, %f) left the list at %f", x, y, data.scrollPosition^[1])
+
+	debugging, debug_open = false, false
+	debug_do(.Scenario_Back, 0)
+	screen = .Playing
+}
+
 // The desktop keyboard: S opens the scenario list and S inside it walks back to
 // the menu; the arrows change the level and R starts it over.
 @(test)

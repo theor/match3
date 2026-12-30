@@ -45,6 +45,11 @@ clay_setup :: proc() {
 
 // ---------- The pointer ----------
 
+// Sokol's event positions are already in the space clay lays out in: the backing
+// pixels, window.w * window.pixels across. The board's own buttons divide them
+// by window.pixels to reach board units; clay must not. Scaling them here again
+// lands the pointer outside every container, and the wheel then scrolls nothing.
+
 clay_pointer: struct {
 	x, y:          f32,
 	down:          bool,
@@ -59,7 +64,10 @@ clay_down_at :: proc(x, y: f32) {
 clay_move_at :: proc(x, y: f32) {
 	clay_pointer.x, clay_pointer.y = x, y
 	if clay_pointer.down && clay_pointer.tap {
-		if abs(x - clay_pointer.press_x) > 8 || abs(y - clay_pointer.press_y) > 8 do clay_pointer.tap = false
+		// The slack stays at eight of the window's pixels, in clay's pixels: a
+		// press that travels further is a drag, not a tap.
+		reach := 8 * window.pixels
+		if abs(x - clay_pointer.press_x) > reach || abs(y - clay_pointer.press_y) > reach do clay_pointer.tap = false
 	}
 }
 
@@ -82,7 +90,7 @@ clay_cancel :: proc() {
 // top into the negative, so the map's direction wants the wheel added, not
 // subtracted. The wheel's own position goes with it: clay scrolls the container
 // under the pointer, and the pointer should be where the wheel is, not wherever
-// it was last left.
+// it was last left. The position is already in clay's pixels; use it as it is.
 clay_scroll :: proc(dy: f32, x: f32, y: f32) {
 	clay_move_at(x, y)
 	clay_wheel += dy * 4
