@@ -3,6 +3,10 @@
 // node odin/build.mjs desktop    builds odin/out/animal-blast.exe
 // node odin/build.mjs web        builds odin/out/web, to be put on a web server
 // node odin/build.mjs serve      builds it and serves it, also to phones on the same Wi-Fi. Also: serve PORT
+// node odin/build.mjs watch      builds the desktop version, then rebuilds and relaunches it on change.
+//                                Also: the words to launch it with, as for run
+// node odin/build.mjs watch-web  serves the web version, then rebuilds and refreshes pages on change.
+//                                Also: serve PORT
 // node odin/build.mjs test       compares the rules with recorded games, and plays whole games without a window, and the bots
 // node odin/build.mjs record     records those games again, after changing a rule on purpose
 // node odin/build.mjs balance    measures how hard the levels are, see BALANCING.md
@@ -11,7 +15,7 @@
 // node odin/build.mjs sheet      draws every visual into out/sprite-sheet.png, see sheet/
 // Odin and Emscripten are found through ODIN and EMSDK, or in the home folder; git through GIT or the PATH.
 
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { homedir, networkInterfaces } from 'node:os'
@@ -131,19 +135,122 @@ function buildWeb() {
   }
 }
 
-function serve(port = 5173) {
-  buildWeb()
+// The page asks now and then whether the build moved on; the watch tasks answer.
+const REFRESH_SCRIPT = `<script>(function () {
+  var last = null
+  setInterval(function () {
+    fetch('/__version', { cache: 'no-store' }).then(function (r) { return r.text() }).then(function (v) {
+      if (last !== null && v !== last) location.reload()
+      last = v
+    }, function () {})
+  }, 500)
+})()</script>`
+
+function startServer(port, refresh, version = () => '0') {
   const types = { 'index.html': 'text/html; charset=utf-8', 'index.js': 'text/javascript', 'index.wasm': 'application/wasm' }
   const server = createServer((request, response) => {
+    if (refresh && request.url.split('?')[0] === '/__version') {
+      return response.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' }).end(version())
+    }
     const file = request.url.split('?')[0].slice(1) || 'index.html'
     if (!Object.hasOwn(types, file)) return response.writeHead(404).end()
-    response.writeHead(200, { 'content-type': types[file], 'cache-control': 'no-store' }).end(readFileSync(join(out, 'web', file)))
+    response.writeHead(200, { 'content-type': types[file], 'cache-control': 'no-store' })
+    let body = readFileSync(join(out, 'web', file))
+    if (refresh && file === 'index.html') body = Buffer.from(body.toString().replace('</body>', REFRESH_SCRIPT + '</body>'))
+    response.end(body)
   })
   server.on('error', (error) => fail(error.message))
   server.listen(port, () => {
     const addresses = Object.values(networkInterfaces()).flat().filter((a) => a.family === 'IPv4' && !a.internal)
     for (const host of ['localhost', ...addresses.map((a) => a.address)]) console.log(`http://${host}:${port}`)
   })
+}
+
+function serve(port = 5173) {
+  buildWeb()
+  startServer(port, false)
+}
+
+/** Polls the Odin sources and calls onChange once they have been quiet for a moment. */
+function watchSources(onChange) {
+  const skip = new Set(['out', 'sokol-odin', 'clay', 'node_modules'])
+  const found = []
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        if (!skip.has(entry.name)) walk(join(dir, entry.name))
+      } else if (entry.name.endsWith('.odin')) found.push(join(dir, entry.name))
+    }
+  }
+  let last = ''
+  let timer = undefined
+  setInterval(() => {
+    found.length = 0
+    walk(here)
+    let signature = ''
+    for (const file of found) {
+      try {
+        signature += file + statSync(file).mtimeMs + '\n'
+      } catch {
+        // gone between listing and statting; the next round sees the rest
+      }
+    }
+    if (last !== '' && signature !== last) {
+      clearTimeout(timer)
+      timer = setTimeout(onChange, 400)
+    }
+    last = signature
+  }, 700)
+}
+
+/** Builds the desktop version the way this platform does, and says nothing else. */
+function desktopBuild() {
+  if (windows) buildDesktop()
+  else if (process.platform === 'darwin') run('sh', ['build_mac.sh'])
+  else fail('Only Windows and the Mac are set up here.')
+}
+
+/** The dev loop for the desktop: build, launch, and on a change build and relaunch. */
+function watchDesktop(words) {
+  const exe = join(out, windows ? 'animal-blast.exe' : 'animal-blast')
+  let child = null
+  const start = () => {
+    child = spawn(exe, words, { stdio: 'inherit' })
+    child.on('exit', () => (child = null))
+  }
+  const rebuild = () => {
+    console.log('building…')
+    try {
+      desktopBuild()
+    } catch (error) {
+      console.error(error.message)
+      return
+    }
+    if (child) child.kill()
+    start()
+  }
+  rebuild()
+  watchSources(rebuild)
+  process.on('SIGINT', () => {
+    if (child) child.kill()
+    process.exit(0)
+  })
+  console.log('watching the Odin sources: a change rebuilds and relaunches')
+}
+
+/** The dev loop for the web: build, serve, and on a change rebuild and let pages refresh. */
+function watchWeb(port = 5173) {
+  let version = 0
+  const rebuild = () => {
+    console.log('building…')
+    buildWeb()
+    version++
+    console.log('rebuilt: open pages refresh themselves')
+  }
+  rebuild()
+  startServer(port, true, () => String(version))
+  watchSources(rebuild)
+  console.log('watching the Odin sources: a change rebuilds and refreshes pages')
 }
 
 /** The recorded games, as a program or, with "record", to record them again. */
@@ -182,7 +289,7 @@ function translateShader() {
 }
 
 const [task, ...words] = process.argv.slice(2)
-if (!['run', 'desktop', 'web', 'serve', 'test', 'record', 'balance', 'score', 'shader', 'sheet'].includes(task)) fail('Use: node odin/build.mjs run | desktop | web | serve | test | record | balance | score | shader | sheet')
+if (!['run', 'desktop', 'web', 'serve', 'watch', 'watch-web', 'test', 'record', 'balance', 'score', 'shader', 'sheet'].includes(task)) fail('Use: node odin/build.mjs run | desktop | web | serve | watch | watch-web | test | record | balance | score | shader | sheet')
 mkdirSync(out, { recursive: true })
 if (!['balance', 'score', 'record'].includes(task)) {
 	fetchSokol()
@@ -193,6 +300,8 @@ else if (task === 'score') measure('design', words)
 else if (task === 'record') check(['record'])
 else if (task === 'web') buildWeb()
 else if (task === 'serve') serve(words[0])
+else if (task === 'watch') watchDesktop(words)
+else if (task === 'watch-web') watchWeb(words[0])
 else if (task === 'test') await test()
 else if (task === 'shader') translateShader()
 else if (task === 'sheet') {

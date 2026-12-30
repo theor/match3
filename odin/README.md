@@ -7,6 +7,9 @@ Windows program.
 npm run dev                  build the web page and serve it, also to phones on the same Wi-Fi
 npm run build                only build it, in odin/out/web
 npm run desktop              build the Windows program and play
+npm run watch                the dev loop: a change rebuilds and relaunches the desktop game.
+                             `npm run watch -- debug` opens it with the debug menu
+npm run watch-web            the dev loop for the web: a change rebuilds and refreshes open pages
 npm test                     see Tests
 npm run balance              see BALANCING.md
 npm run score                see LEVEL-DESIGN.md
