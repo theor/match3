@@ -20,17 +20,17 @@
 # The tests run every scenario with every feature flag on, so this is also the
 # list of the boosters that are not in the game yet, see rules/flags.odin.
 
-scenario blowtorch melts a cross of ice: 3 animals, 20 moves
+scenario blowtorch melts a circle of ice: 3 animals, 20 moves
 seed 3
-*.*..*
-..*...
-**F***
-..*...
-..*...
-*.*..*
+.***..
+*****.
+**F**.
+*****.
+.***..
+*.....
 tap 2,3
 expect playing
-expect hash 63e7192e
+expect hash 1221d7ed
 
 
 scenario dynamite breaks the crate floor: 3 animals, 20 moves

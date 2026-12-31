@@ -798,13 +798,18 @@ go_off :: proc(f: ^Firing) {
 
 // ---------- The boosters behind feature flags, see flags.odin ----------
 
-// Heat melts the ice in a row and a column, and clears nothing else.
+// Heat melts the ice in a circle around the torch, and clears nothing else.
+// The circle is the 5x5 around it without its corners.
 @(private)
 blowtorch :: proc(f: ^Firing, x, y, tick: int) {
 	s := f.s
 	emit(f.log, .Blast, u32(Kind.Blowtorch), y * s.width + x, tick)
-	for k in 0 ..< s.width do melt(s, y * s.width + k, tick + abs(k - x), f.log)
-	for k in 0 ..< s.height do melt(s, k * s.width + x, tick + abs(k - y), f.log)
+	for yy in max(0, y - 2) ..< min(s.height, y + 3) {
+		for xx in max(0, x - 2) ..< min(s.width, x + 3) {
+			dx, dy := abs(xx - x), abs(yy - y)
+			if dx + dy < 4 do melt(s, yy * s.width + xx, tick + dx + dy, f.log)
+		}
+	}
 }
 
 // Flies the rim of the board, clockwise from the top left, skipping holes.

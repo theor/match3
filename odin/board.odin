@@ -80,6 +80,9 @@ Slide :: struct {
 Refuse :: struct {}
 @(private = "file")
 Rescue :: struct {}
+// The radius of the blowtorch's ring of flame, in cells.
+@(private = "file")
+HEAT_REACH :: 2.5
 @(private = "file")
 Streak :: struct {
 	at:     Point,
@@ -91,6 +94,7 @@ Burst :: struct {
 	at:    Point,
 	kind:  rules.Kind,
 	reach: f32, // how many cells out it was felt
+	puffs: f32,
 }
 // A booster, or something it throws, on its way. It is only for show.
 @(private = "file")
@@ -433,12 +437,12 @@ begin_step :: proc() {
 		if step != .Clear do continue
 		swallowing = true
 		carry = {from = spot(int(e.a))}
-		start(0.35, Burst{carry.from, .None, 1.5})
+		start(0.35, Burst{carry.from, .None, 1.5, 0})
 	case .Finale:
 		if step != .Clear do continue
 		// Three rings of it, one after another.
 		for i in 0 ..< 3 {
-			start(0.5, Burst{spot(int(e.a)), .Disco, 0}, wait = i * 4)
+			start(0.5, Burst{spot(int(e.a)), .Disco, 0, 0}, wait = i * 4)
 		}
 	case .Blast:
 		if step != .Clear do continue
@@ -453,13 +457,12 @@ begin_step :: proc() {
 		case .Rocket_V:
 			start(f32(state.height) * TICK, Streak{at = at}, wait = wait)
 		case .Blowtorch:
-			// The torch turns on the spot, and its flame runs along the row and the column it melts.
-			start(f32(max(state.width, state.height)) * TICK, Flight{from = at, to = at, mesh = shape.blowtorch, size = 1.3, spin = 2}, wait = wait)
-			start(f32(state.width) * TICK, Streak{at = at, across = true}, wait = wait)
-			start(f32(state.height) * TICK, Streak{at = at}, wait = wait)
+			// The torch turns once on the spot, and a ring of its flame spreads over what it melts.
+			start(0.45, Flight{from = at, to = at, mesh = shape.blowtorch, size = 1.3, spin = 2}, wait = wait)
+			start(0.45, Burst{at = at, kind = kind, reach = HEAT_REACH}, wait = wait)
 		case:
 			wait = set_off(&carry, n, &later, wait)
-			start(0.4 if kind == .Disco else 0.25, Burst{at, kind, reach_of(n, at)}, wait = wait)
+			start(0.4 if kind == .Disco else 0.25, Burst{at, kind, reach_of(n, at), 0}, wait = wait)
 		}
 	case .Swapped:
 		if step != .Clear do continue
@@ -517,7 +520,7 @@ begin_step :: proc() {
 		}
 		middle := Point{f32(state.width - 1), f32(state.height - 1)} / 2
 		start(0.7, Flight{from = middle, to = middle, mesh = shape.rewind, size = 3, spin = -4})
-		start(0.7, Burst{middle, .Rewind, f32(max(state.width, state.height))})
+		start(0.7, Burst{middle, .Rewind, f32(max(state.width, state.height)), 0})
 	}
 }
 
@@ -800,6 +803,18 @@ on_move :: proc(tw: ^Tween, k: f32) {
 		}
 		return
 	}
+	if b, ok := &tw.what.(Burst); ok && b.kind == .Blowtorch {
+		// Flames all round the ring as it spreads.
+		due := math.floor(k * tw.duration / TICK) - b.puffs
+		b.puffs += due
+		if due <= 0 do return
+		r := b.reach * k * (2 - k)
+		for i in 0 ..< 16 {
+			a := f32(i) * math.TAU / 16 + k * 2
+			spray(&sparks, b.at.x + r * math.cos(a), b.at.y + r * math.sin(a), FIRE, int(due), speed = 1, size = 0.4, life = 0.4, gravity = 2)
+		}
+		return
+	}
 	if f, ok := &tw.what.(Flight); ok {
 		// Puffs by the tick, whatever the frame rate.
 		due := math.floor(k * tw.duration / TICK) - f.puffs
@@ -973,6 +988,13 @@ board_put :: proc(at_rest: Place, now: f64) {
 				put(.Glow, shape.chip, scaled(moved(board, p.x, p.y, 2), long, thin, 1), linear(0xfff2b0, 0.9 * (1 - k * k)))
 			}
 		case Burst:
+			if w.kind == .Blowtorch {
+				size := max(0.1, w.reach * k * (2 - k))
+				at := moved(board, w.at.x, w.at.y, 2)
+				put(.Glow, shape.disc, scaled(at, size, size, 1), linear(0xff8a1f, 0.45 * (1 - k * k)))
+				put(.Glow, shape.ring, scaled(at, size, size, 1), linear(0xff9d1f, 0.95 * (1 - k * k * k)))
+				continue
+			}
 			// The ring is one cell in radius. A black hole and a rewind draw theirs inwards.
 			size := 0.2 + k * (6 if w.kind == .Disco else w.reach + 0.9)
 			if w.kind == .None || w.kind == .Rewind do size = 0.2 + (1 - k) * (w.reach + 0.9)
